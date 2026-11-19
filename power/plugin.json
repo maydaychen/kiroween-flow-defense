@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "flow-defense-power",
+  "displayName": "Flow Defense App Summoner",
+  "version": "1.0.0",
+  "description": "Kiro Power for generating, validating, and balancing dual-domain tower/flow defense web apps powered by @kiroween/flow-defense-core.",
+  "author": {
+    "name": "Kiroween Flow Defense Contributors"
+  },
+  "license": "MIT",
+  "keywords": [
+    "flow-defense",
+    "tower-defense",
+    "blueprint",
+    "crypt-warden",
+    "ddos-bastion",
+    "kiroween",
+    "skeleton-crew",
+    "game-balance"
+  ]
+}

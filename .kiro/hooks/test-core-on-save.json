@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "test-core-on-save",
+      "trigger": "PostFileSave",
+      "matcher": "packages/flow-defense-core/.*\\.ts$",
+      "action": {
+        "type": "command",
+        "command": "pnpm --filter @kiroween/flow-defense-core test:run"
+      }
+    }
+  ]
+}

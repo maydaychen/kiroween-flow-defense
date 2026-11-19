@@ -1,0 +1,163 @@
+import type {
+  ActiveThreat,
+  NodeBlueprint,
+  PlacedNode,
+  SimulationEvent,
+  ThreatBlueprint
+} from "./types.js";
+
+/** Computes the resource cost required to upgrade a node from `currentLevel` to `currentLevel + 1`. */
+export function getUpgradeCost(bp: NodeBlueprint, currentLevel: number): number {
+  return Math.max(1, Math.round(bp.cost * Math.pow(bp.upgradeCostScale, currentLevel)));
+}
+
+/** Computes effective damage per shot for a node at `level`. */
+export function getNodeDamage(bp: NodeBlueprint, level: number): number {
+  return bp.damage * Math.pow(bp.upgradeDamageScale, Math.max(0, level - 1));
+}
+
+/** Computes the budget refunded when dismantling a placed node (70% of total invested). */
+export function getSellRefund(totalInvested: number): number {
+  if (!Number.isFinite(totalInvested) || totalInvested <= 0) {
+    return 0;
+  }
+  return Math.min(totalInvested, Math.floor(totalInvested * 0.7));
+}
+
+/** Selects the primary target within node range according to `node.targetingMode`. */
+export function selectPrimaryTarget(
+  node: PlacedNode,
+  nodeBp: NodeBlueprint,
+  threats: readonly ActiveThreat[]
+): ActiveThreat | undefined {
+  const nx = node.x + 0.5;
+  const ny = node.y + 0.5;
+  let best: ActiveThreat | undefined;
+  let bestDist = Infinity;
+
+  for (const threat of threats) {
+    if (threat.hp <= 0 || threat.reachedEnd) continue;
+    const dist = Math.hypot(threat.x - nx, threat.y - ny);
+    if (dist > nodeBp.range) continue;
+
+    if (!best) {
+      best = threat;
+      bestDist = dist;
+      continue;
+    }
+
+    if (node.targetingMode === "first") {
+      if (threat.progressCells > best.progressCells) {
+        best = threat;
+        bestDist = dist;
+      }
+    } else if (node.targetingMode === "strongest") {
+      if (threat.hp > best.hp || (threat.hp === best.hp && threat.progressCells > best.progressCells)) {
+        best = threat;
+        bestDist = dist;
+      }
+    } else {
+      if (dist < bestDist || (dist === bestDist && threat.progressCells > best.progressCells)) {
+        best = threat;
+        bestDist = dist;
+      }
+    }
+  }
+
+  return best;
+}
+
+function computeActualDamage(
+  rawDamage: number,
+  damageTag: string,
+  threatBp: ThreatBlueprint
+): number {
+  let multiplier = 1;
+  if (threatBp.weakTag === damageTag) {
+    multiplier = 1.5;
+  } else if (threatBp.resistTag === damageTag) {
+    multiplier = 0.5;
+  }
+  return Math.max(1, Math.round(rawDamage * multiplier - threatBp.armor));
+}
+
+/** Executes one shot from `node` against `primary` (and optional splash targets). */
+export function resolveNodeAttack(
+  node: PlacedNode,
+  nodeBp: NodeBlueprint,
+  primary: ActiveThreat,
+  threats: readonly ActiveThreat[],
+  threatBpMap: ReadonlyMap<string, ThreatBlueprint>
+): {
+  events: SimulationEvent[];
+  budgetGain: number;
+  scoreGain: number;
+} {
+  const events: SimulationEvent[] = [];
+  let budgetGain = 0;
+  let scoreGain = 0;
+  const rawDamage = getNodeDamage(nodeBp, node.level);
+  const splashRadius = nodeBp.splashRadius ?? 0;
+
+  const targets =
+    splashRadius > 0
+      ? threats.filter(
+          (t) =>
+            t.hp > 0 &&
+            !t.reachedEnd &&
+            (t.id === primary.id || Math.hypot(t.x - primary.x, t.y - primary.y) <= splashRadius)
+        )
+      : [primary];
+
+  let primaryDamage = 0;
+  for (const target of targets) {
+    const threatBp = threatBpMap.get(target.blueprintId);
+    if (!threatBp) continue;
+
+    const dmg = computeActualDamage(rawDamage, nodeBp.damageTag, threatBp);
+    if (target.id === primary.id) {
+      primaryDamage = dmg;
+    }
+    target.hp = Math.max(0, target.hp - dmg);
+    node.totalDamageDealt += dmg;
+
+    if (
+      target.hp > 0 &&
+      nodeBp.slowFactor !== undefined &&
+      nodeBp.slowFactor < 1 &&
+      (nodeBp.slowDurationMs ?? 0) > 0
+    ) {
+      target.slowFactor = Math.min(target.slowFactor, nodeBp.slowFactor);
+      target.slowRemainingMs = Math.max(target.slowRemainingMs, nodeBp.slowDurationMs ?? 0);
+    }
+  }
+
+  events.push({
+    type: "node_fired",
+    nodeId: node.id,
+    targetId: primary.id,
+    targetX: primary.x,
+    targetY: primary.y,
+    damage: primaryDamage,
+    damageTag: nodeBp.damageTag,
+    ...(splashRadius > 0 ? { splashRadius } : {})
+  });
+
+  for (const target of targets) {
+    if (target.hp > 0) continue;
+    const threatBp = threatBpMap.get(target.blueprintId);
+    if (!threatBp) continue;
+    node.kills += 1;
+    budgetGain += threatBp.reward;
+    scoreGain += threatBp.reward * 10;
+    events.push({
+      type: "threat_eliminated",
+      threatId: target.id,
+      blueprintId: target.blueprintId,
+      reward: threatBp.reward,
+      byNodeId: node.id
+    });
+  }
+
+  return { events, budgetGain, scoreGain };
+}

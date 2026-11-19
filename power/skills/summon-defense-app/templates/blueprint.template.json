@@ -1,0 +1,101 @@
+{
+  "id": "template-world",
+  "title": "Starter Defense Sector",
+  "domain": "custom-td",
+  "resources": {
+    "budgetLabel": "Credits",
+    "integrityLabel": "Core HP",
+    "startingBudget": 220,
+    "maxIntegrity": 20
+  },
+  "map": {
+    "width": 12,
+    "height": 8,
+    "routes": [
+      [
+        { "x": 0, "y": 2 },
+        { "x": 4, "y": 2 },
+        { "x": 4, "y": 5 },
+        { "x": 8, "y": 5 },
+        { "x": 8, "y": 2 },
+        { "x": 11, "y": 2 }
+      ]
+    ],
+    "blockedCells": [
+      { "x": 2, "y": 4 },
+      { "x": 6, "y": 2 }
+    ]
+  },
+  "nodeTypes": [
+    {
+      "id": "sentinel",
+      "name": "Pulse Sentinel",
+      "role": "single-target",
+      "cost": 60,
+      "range": 2.6,
+      "fireIntervalMs": 500,
+      "damage": 18,
+      "damageTag": "kinetic",
+      "maxLevel": 3,
+      "upgradeCostScale": 1.5,
+      "upgradeDamageScale": 1.45
+    },
+    {
+      "id": "snare",
+      "name": "Stasis Field",
+      "role": "control-splash",
+      "cost": 75,
+      "range": 2.4,
+      "fireIntervalMs": 900,
+      "damage": 12,
+      "damageTag": "frost",
+      "slowFactor": 0.55,
+      "slowDurationMs": 1400,
+      "splashRadius": 1.4,
+      "maxLevel": 3,
+      "upgradeCostScale": 1.55,
+      "upgradeDamageScale": 1.35
+    }
+  ],
+  "threatTypes": [
+    {
+      "id": "scout",
+      "name": "Void Runner",
+      "maxHp": 45,
+      "speed": 1.35,
+      "reward": 14,
+      "integrityLoss": 2,
+      "armor": 0,
+      "weakTag": "kinetic"
+    },
+    {
+      "id": "brute",
+      "name": "Iron Husk",
+      "maxHp": 130,
+      "speed": 0.75,
+      "reward": 30,
+      "integrityLoss": 5,
+      "armor": 4,
+      "weakTag": "frost"
+    }
+  ],
+  "waves": [
+    {
+      "waveNumber": 1,
+      "title": "Opening Probe",
+      "clearBonus": 50,
+      "groups": [
+        { "threatTypeId": "scout", "count": 6, "intervalMs": 950 }
+      ]
+    },
+    {
+      "waveNumber": 2,
+      "title": "Armored Surge",
+      "clearBonus": 80,
+      "groups": [
+        { "threatTypeId": "scout", "count": 6, "intervalMs": 800 },
+        { "threatTypeId": "brute", "count": 3, "intervalMs": 1500, "delayMs": 1800 }
+      ]
+    }
+  ]
+}

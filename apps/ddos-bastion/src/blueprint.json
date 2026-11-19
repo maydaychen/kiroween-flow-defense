@@ -1,0 +1,189 @@
+{
+  "id": "ddos-bastion-v1",
+  "title": "DDoS Bastion // 3AM NOC Defense",
+  "domain": "cloud-sre",
+  "resources": {
+    "budgetLabel": "Compute",
+    "integrityLabel": "SLA %",
+    "startingBudget": 250,
+    "maxIntegrity": 100
+  },
+  "map": {
+    "width": 14,
+    "height": 9,
+    "routes": [
+      [
+        { "x": 0, "y": 1 },
+        { "x": 5, "y": 1 },
+        { "x": 5, "y": 4 },
+        { "x": 10, "y": 4 },
+        { "x": 10, "y": 2 },
+        { "x": 13, "y": 2 }
+      ],
+      [
+        { "x": 0, "y": 7 },
+        { "x": 5, "y": 7 },
+        { "x": 5, "y": 4 },
+        { "x": 10, "y": 4 },
+        { "x": 10, "y": 6 },
+        { "x": 13, "y": 6 }
+      ]
+    ],
+    "blockedCells": [
+      { "x": 2, "y": 4 },
+      { "x": 7, "y": 2 },
+      { "x": 8, "y": 6 },
+      { "x": 12, "y": 4 }
+    ]
+  },
+  "nodeTypes": [
+    {
+      "id": "edge_cdn",
+      "name": "Edge CDN Cache",
+      "role": "rapid-cache-hit",
+      "cost": 60,
+      "range": 2.7,
+      "fireIntervalMs": 420,
+      "damage": 16,
+      "damageTag": "cache",
+      "maxLevel": 3,
+      "upgradeCostScale": 1.5,
+      "upgradeDamageScale": 1.45
+    },
+    {
+      "id": "rate_limiter",
+      "name": "Token Bucket Limiter",
+      "role": "throttle-splash",
+      "cost": 80,
+      "range": 2.5,
+      "fireIntervalMs": 850,
+      "damage": 14,
+      "damageTag": "throttle",
+      "slowFactor": 0.5,
+      "slowDurationMs": 1500,
+      "splashRadius": 1.4,
+      "maxLevel": 3,
+      "upgradeCostScale": 1.55,
+      "upgradeDamageScale": 1.35
+    },
+    {
+      "id": "waf_engine",
+      "name": "WAF Rule Engine",
+      "role": "deep-packet-inspect",
+      "cost": 95,
+      "range": 3.6,
+      "fireIntervalMs": 1050,
+      "damage": 46,
+      "damageTag": "inspect",
+      "maxLevel": 3,
+      "upgradeCostScale": 1.6,
+      "upgradeDamageScale": 1.5
+    },
+    {
+      "id": "elastic_pool",
+      "name": "Elastic Worker Pool",
+      "role": "burst-autoscaler",
+      "cost": 120,
+      "range": 3.1,
+      "fireIntervalMs": 1500,
+      "damage": 68,
+      "damageTag": "compute",
+      "splashRadius": 1.7,
+      "maxLevel": 3,
+      "upgradeCostScale": 1.65,
+      "upgradeDamageScale": 1.45
+    }
+  ],
+  "threatTypes": [
+    {
+      "id": "bot_scraper",
+      "name": "Bot Scraper Swarm",
+      "maxHp": 44,
+      "speed": 1.55,
+      "reward": 12,
+      "integrityLoss": 5,
+      "armor": 0,
+      "weakTag": "cache"
+    },
+    {
+      "id": "cache_stampede",
+      "name": "Cache Stampede",
+      "maxHp": 82,
+      "speed": 1.9,
+      "reward": 18,
+      "integrityLoss": 8,
+      "armor": 1,
+      "weakTag": "throttle",
+      "resistTag": "cache"
+    },
+    {
+      "id": "sqli_payload",
+      "name": "SQLi Payload",
+      "maxHp": 185,
+      "speed": 0.9,
+      "reward": 30,
+      "integrityLoss": 12,
+      "armor": 5,
+      "weakTag": "inspect",
+      "resistTag": "throttle"
+    },
+    {
+      "id": "syn_tsunami",
+      "name": "SYN Flood Tsunami",
+      "maxHp": 460,
+      "speed": 0.75,
+      "reward": 80,
+      "integrityLoss": 25,
+      "armor": 7,
+      "weakTag": "compute",
+      "resistTag": "cache"
+    }
+  ],
+  "waves": [
+    {
+      "waveNumber": 1,
+      "title": "03:00 Bot Crawl Spike",
+      "clearBonus": 55,
+      "groups": [
+        { "threatTypeId": "bot_scraper", "count": 7, "intervalMs": 900, "routeIndex": 0 }
+      ]
+    },
+    {
+      "waveNumber": 2,
+      "title": "03:08 Cache Miss Storm",
+      "clearBonus": 75,
+      "groups": [
+        { "threatTypeId": "bot_scraper", "count": 6, "intervalMs": 800, "routeIndex": 0 },
+        { "threatTypeId": "cache_stampede", "count": 4, "intervalMs": 1050, "delayMs": 1400, "routeIndex": 1 }
+      ]
+    },
+    {
+      "waveNumber": 3,
+      "title": "03:17 Coordinated SQLi Probe",
+      "clearBonus": 95,
+      "groups": [
+        { "threatTypeId": "bot_scraper", "count": 6, "intervalMs": 750, "routeIndex": 1 },
+        { "threatTypeId": "sqli_payload", "count": 3, "intervalMs": 1700, "delayMs": 1200, "routeIndex": 0 }
+      ]
+    },
+    {
+      "waveNumber": 4,
+      "title": "03:29 Dual-Ingress Flood",
+      "clearBonus": 130,
+      "groups": [
+        { "threatTypeId": "cache_stampede", "count": 7, "intervalMs": 850, "routeIndex": 0 },
+        { "threatTypeId": "sqli_payload", "count": 4, "intervalMs": 1650, "delayMs": 900, "routeIndex": 1 }
+      ]
+    },
+    {
+      "waveNumber": 5,
+      "title": "03:44 Tier-0 SYN Tsunami",
+      "clearBonus": 220,
+      "groups": [
+        { "threatTypeId": "cache_stampede", "count": 6, "intervalMs": 750, "routeIndex": 0 },
+        { "threatTypeId": "sqli_payload", "count": 4, "intervalMs": 1500, "delayMs": 900, "routeIndex": 1 },
+        { "threatTypeId": "syn_tsunami", "count": 3, "intervalMs": 2800, "delayMs": 2600, "routeIndex": 0 }
+      ]
+    }
+  ]
+}

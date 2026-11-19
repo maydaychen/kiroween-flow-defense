@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "validate-blueprint-on-save",
+      "trigger": "PostFileSave",
+      "matcher": "blueprint\\.json$",
+      "action": {
+        "type": "command",
+        "command": "pnpm validate:blueprints"
+      }
+    }
+  ]
+}

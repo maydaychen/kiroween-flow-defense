@@ -1,0 +1,187 @@
+{
+  "id": "crypt-warden-v1",
+  "title": "Crypt Warden: Midnight Vigil",
+  "domain": "gothic-td",
+  "resources": {
+    "budgetLabel": "Soul",
+    "integrityLabel": "Crypt Ward",
+    "startingBudget": 240,
+    "maxIntegrity": 20
+  },
+  "map": {
+    "width": 14,
+    "height": 9,
+    "routes": [
+      [
+        { "x": 0, "y": 2 },
+        { "x": 4, "y": 2 },
+        { "x": 4, "y": 6 },
+        { "x": 9, "y": 6 },
+        { "x": 9, "y": 2 },
+        { "x": 13, "y": 2 }
+      ],
+      [
+        { "x": 0, "y": 7 },
+        { "x": 9, "y": 7 },
+        { "x": 9, "y": 2 },
+        { "x": 13, "y": 2 }
+      ]
+    ],
+    "blockedCells": [
+      { "x": 2, "y": 4 },
+      { "x": 6, "y": 4 },
+      { "x": 7, "y": 3 },
+      { "x": 11, "y": 5 }
+    ]
+  },
+  "nodeTypes": [
+    {
+      "id": "lantern",
+      "name": "Sanctum Lantern",
+      "role": "rapid-radiant",
+      "cost": 60,
+      "range": 2.7,
+      "fireIntervalMs": 500,
+      "damage": 18,
+      "damageTag": "radiant",
+      "maxLevel": 3,
+      "upgradeCostScale": 1.5,
+      "upgradeDamageScale": 1.45
+    },
+    {
+      "id": "frost_obelisk",
+      "name": "Frost Obelisk",
+      "role": "chill-splash",
+      "cost": 75,
+      "range": 2.5,
+      "fireIntervalMs": 900,
+      "damage": 12,
+      "damageTag": "frost",
+      "slowFactor": 0.55,
+      "slowDurationMs": 1400,
+      "splashRadius": 1.35,
+      "maxLevel": 3,
+      "upgradeCostScale": 1.55,
+      "upgradeDamageScale": 1.35
+    },
+    {
+      "id": "silver_ballista",
+      "name": "Silver Ballista",
+      "role": "long-range-pierce",
+      "cost": 95,
+      "range": 4.0,
+      "fireIntervalMs": 1100,
+      "damage": 48,
+      "damageTag": "silver",
+      "maxLevel": 3,
+      "upgradeCostScale": 1.6,
+      "upgradeDamageScale": 1.5
+    },
+    {
+      "id": "alchemical_mortar",
+      "name": "Alchemical Mortar",
+      "role": "heavy-siege-splash",
+      "cost": 115,
+      "range": 3.2,
+      "fireIntervalMs": 1600,
+      "damage": 64,
+      "damageTag": "fire",
+      "splashRadius": 1.8,
+      "maxLevel": 3,
+      "upgradeCostScale": 1.65,
+      "upgradeDamageScale": 1.45
+    }
+  ],
+  "threatTypes": [
+    {
+      "id": "crypt_crawler",
+      "name": "Crypt Crawler",
+      "maxHp": 42,
+      "speed": 1.45,
+      "reward": 12,
+      "integrityLoss": 2,
+      "armor": 0,
+      "weakTag": "radiant"
+    },
+    {
+      "id": "mist_wraith",
+      "name": "Mist Wraith",
+      "maxHp": 75,
+      "speed": 1.85,
+      "reward": 18,
+      "integrityLoss": 3,
+      "armor": 1,
+      "weakTag": "silver",
+      "resistTag": "fire"
+    },
+    {
+      "id": "bone_juggernaut",
+      "name": "Bone Juggernaut",
+      "maxHp": 190,
+      "speed": 0.85,
+      "reward": 32,
+      "integrityLoss": 5,
+      "armor": 5,
+      "weakTag": "fire",
+      "resistTag": "radiant"
+    },
+    {
+      "id": "necromancer_lich",
+      "name": "Necromancer Lich",
+      "maxHp": 420,
+      "speed": 0.72,
+      "reward": 75,
+      "integrityLoss": 10,
+      "armor": 7,
+      "weakTag": "silver",
+      "resistTag": "frost"
+    }
+  ],
+  "waves": [
+    {
+      "waveNumber": 1,
+      "title": "Restless Earth",
+      "clearBonus": 55,
+      "groups": [
+        { "threatTypeId": "crypt_crawler", "count": 7, "intervalMs": 950, "routeIndex": 0 }
+      ]
+    },
+    {
+      "waveNumber": 2,
+      "title": "Catacomb Fog",
+      "clearBonus": 70,
+      "groups": [
+        { "threatTypeId": "crypt_crawler", "count": 6, "intervalMs": 850, "routeIndex": 0 },
+        { "threatTypeId": "mist_wraith", "count": 4, "intervalMs": 1100, "delayMs": 1500, "routeIndex": 1 }
+      ]
+    },
+    {
+      "waveNumber": 3,
+      "title": "Ossuary March",
+      "clearBonus": 90,
+      "groups": [
+        { "threatTypeId": "crypt_crawler", "count": 6, "intervalMs": 750, "routeIndex": 1 },
+        { "threatTypeId": "bone_juggernaut", "count": 3, "intervalMs": 1800, "delayMs": 1200, "routeIndex": 0 }
+      ]
+    },
+    {
+      "waveNumber": 4,
+      "title": "Dual Flank Haunting",
+      "clearBonus": 120,
+      "groups": [
+        { "threatTypeId": "mist_wraith", "count": 7, "intervalMs": 850, "routeIndex": 0 },
+        { "threatTypeId": "bone_juggernaut", "count": 4, "intervalMs": 1700, "delayMs": 800, "routeIndex": 1 }
+      ]
+    },
+    {
+      "waveNumber": 5,
+      "title": "Lich Sovereign",
+      "clearBonus": 200,
+      "groups": [
+        { "threatTypeId": "mist_wraith", "count": 6, "intervalMs": 750, "routeIndex": 0 },
+        { "threatTypeId": "bone_juggernaut", "count": 4, "intervalMs": 1600, "delayMs": 900, "routeIndex": 1 },
+        { "threatTypeId": "necromancer_lich", "count": 2, "intervalMs": 3500, "delayMs": 3200, "routeIndex": 0 }
+      ]
+    }
+  ]
+}
