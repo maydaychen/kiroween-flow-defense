@@ -11,15 +11,15 @@ Use this workflow whenever creating, regenerating, or upgrading a domain applica
 
 1. Read `apps/<slug>/DESIGN.md` to capture the exact color palette, typography, elevation, HUD layout density, and anti-patterns.
 2. Read `apps/<slug>/src/blueprint.json` (or initialize one from `templates/blueprint.template.json` when creating a brand-new domain).
-3. Call the MCP tool `inspect_app_contract` with `{ "appSlug": "<slug>" }` to identify missing modules or contract violations before editing.
+3. Call the MCP tool `inspect_app_contract` passing an absolute `appDir` (or `{ "appSlug": "<slug>", "workspaceRoot": "<absolute-repo-root>" }`) to identify missing modules or contract violations before editing (installed Power MCP servers run with cwd in `~/.kiro/powers/installed/`, not the workspace root).
 
 ## Step 2: Validate Geometry and Wave Pacing
 
-1. Call `validate_world_blueprint` on `apps/<slug>/src/blueprint.json` to confirm:
+1. Call `validate_world_blueprint` with the absolute `blueprintPath` to `<repo-root>/apps/<slug>/src/blueprint.json` (or pass the parsed `blueprint` object) to confirm:
    - Grid dimensions sit between `4x4` and `64x64`.
    - Every route segment is orthogonal (horizontal or vertical only) and leaves buildable cells.
    - All wave `threatTypeId` and `routeIndex` references resolve cleanly.
-2. Call `analyze_wave_balance` on the same blueprint and inspect `pressureRatio`, `nodeEfficiency`, and `warnings`. Adjust wave HP, starting budget, or clear bonuses until every warning is resolved or intentionally justified.
+2. Call `analyze_wave_balance` with the same absolute `blueprintPath` (or inline `blueprint` object) and inspect `pressureRatio`, `nodeEfficiency`, and `warnings`. Adjust wave HP, starting budget, or clear bonuses until every warning is resolved or intentionally justified.
 
 ## Step 3: Build on `@kiroween/flow-defense-core` (Zero Duplicated Rules)
 

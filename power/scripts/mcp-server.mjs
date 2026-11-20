@@ -12,7 +12,11 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        blueprintPath: { type: "string", description: "Path to a blueprint.json file." },
+        blueprintPath: {
+          type: "string",
+          description:
+            "Path to a blueprint.json file. Prefer an absolute path because installed Power MCP servers default cwd to the Power installation directory rather than the project workspace."
+        },
         blueprint: { type: "object", description: "Inline WorldBlueprint JSON object." }
       }
     }
@@ -24,7 +28,11 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        blueprintPath: { type: "string", description: "Path to a blueprint.json file." },
+        blueprintPath: {
+          type: "string",
+          description:
+            "Path to a blueprint.json file. Prefer an absolute path because installed Power MCP servers default cwd to the Power installation directory rather than the project workspace."
+        },
         blueprint: { type: "object", description: "Inline WorldBlueprint JSON object." }
       }
     }
@@ -36,9 +44,15 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        appDir: { type: "string", description: "Relative or absolute path to the target app directory." },
-        appSlug: { type: "string", description: "App folder name under apps/, e.g. crypt-warden." },
-        workspaceRoot: { type: "string", description: "Optional repository root path (defaults to cwd)." }
+        appDir: {
+          type: "string",
+          description: "Absolute path to the target app directory (preferred when invoked from an installed Power), or path relative to workspaceRoot."
+        },
+        appSlug: { type: "string", description: "App folder name under apps/, e.g. crypt-warden (pair with workspaceRoot)." },
+        workspaceRoot: {
+          type: "string",
+          description: "Absolute repository root path. Required when using appSlug from an installed Power whose cwd defaults to the plugin install directory."
+        }
       }
     }
   }
