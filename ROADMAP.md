@@ -12,6 +12,7 @@
 
 ## 最近完成
 
+- `2026-11-24 01:41` 使用本机 `codex` 内置 `image_generation` 为 `apps/crypt-warden` 生成 10 张暗黑可爱风（Spooky-Cute）`256x256` RGBA 透明 PNG 图标（4 座防御塔、4 种亡灵怪、墓碑与结界核心），保留原程序化矢量兜底并在画布、侧栏卡片与页面图标生效。
 - `2026-11-24 01:16` 完成 Codex 两轮只读交叉审查与 P0/P1 修复（`c51b1d2`），并通过两个独立应用构建产物的真实浏览器预览验收（`4173` / `4174`）。
 - `2026-11-24 00:44` `apps/crypt-warden` Phase 2 完成：HTML5 Canvas 2D 战场渲染、HUD（热键 `1`-`4`/`Escape`、索敌模式、升级、70% 出售返还、倍速、静音、Run_Overlay）与程序化 WebAudio 音效。
 - `2026-11-24 00:44` `apps/ddos-bastion` Phase 2 完成：NOC 拓扑 Canvas 2D 渲染、遥测 HUD（同上交互与 Run_Overlay）与程序化 WebAudio 音效；新增 `docs/MANUAL_QA.md` 人工验收清单与 README 玩法说明。
@@ -21,6 +22,11 @@
 - `2026-11-20 01:12` 创建两个独立应用壳子 `apps/crypt-warden` 与 `apps/ddos-bastion`，各自包含 `DESIGN.md`、`src/blueprint.json`（5 波次、4 节点、4 威胁）及可编译的 Vite 入口壳子，并补充 `AGENTS.md`、`README.md` 与 `docs/KIRO_PLAYBOOK.md`。
 
 ## 最近验证
+
+- `2026-11-24 01:41` `apps/crypt-warden` 图标接入后全量复检与实测通过：
+  - 10 张 PNG 经 `sips` 与 RGBA Alpha 校验确认均含真实透明通道（`256x256`，单张体积 `56K`--`103K`）；
+  - `pnpm check` 全量通过（退出码 `0`）：4 套 TypeScript 检查 0 错误、`pnpm test:core` 2 文件 / 9 用例、`pnpm test:apps` 4 文件 / 60 用例、`pnpm test:power` 与 `pnpm validate:blueprints` 通过、`pnpm -r build` 成功；
+  - `http://localhost:4173/` 真实浏览器复检（`1280x720` 与 `1024x768`）通过：0 控制台报错、0 网络请求失败或外链请求，全部 10 张 PNG 正常加载（HTTP `200`/`304`），无横向滚动/控件裁切，第 2 波多塔实战画面与侧栏 `42x42` 图标渲染清晰。
 
 - `2026-11-24 01:16` 提交 `c51b1d2` 复检、Codex 复审与真实浏览器实测验收通过：
   - `pnpm check` 全量通过（退出码 0）：`typecheck` 0 错误、`pnpm test:core` 2 文件 / 9 用例、`pnpm test:apps` 4 文件 / 60 用例、`pnpm test:power` 通过、`pnpm validate:blueprints` 0 警告、`pnpm -r build` 全部构建成功；

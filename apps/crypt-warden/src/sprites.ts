@@ -1,3 +1,4 @@
+import { getBlockedSprite, getCoreSprite, getNodeSprite, getThreatSprite } from "./sprite-assets";
 import { COLORS, FIELD, FONTS, rgba, threatColor, towerColor } from "./theme";
 
 type Ctx = CanvasRenderingContext2D;
@@ -10,6 +11,21 @@ export const THREAT_PERIOD_MS: Readonly<Record<string, number>> = {
   necromancer_lich: 1600
 };
 const DEFAULT_PERIOD_MS = 900;
+
+function drawShadow(ctx: Ctx, y: number, rx: number, ry: number, alpha = 0.48): void {
+  ctx.beginPath();
+  ctx.ellipse(0, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = rgba(COLORS.bgCanvas, alpha);
+  ctx.fill();
+}
+
+function drawAura(ctx: Ctx, y: number, radius: number, color: string, alpha: number): void {
+  const glow = ctx.createRadialGradient(0, y, 0, 0, y, radius);
+  glow.addColorStop(0, rgba(color, alpha));
+  glow.addColorStop(1, rgba(color, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(-radius, y - radius, radius * 2, radius * 2);
+}
 
 function poly(ctx: Ctx, pts: readonly (readonly [number, number])[]): void {
   ctx.beginPath();
@@ -44,8 +60,24 @@ export function drawNode(
   const color = towerColor(blueprintId);
   ctx.save();
   ctx.translate(cx, cy);
-  plinth(ctx, u);
-  switch (blueprintId) {
+  const sprite = getNodeSprite(blueprintId);
+  if (sprite) {
+    drawShadow(ctx, 0.36 * size, 0.34 * size, 0.13 * size, 0.52);
+    const glowAlpha =
+      blueprintId === "lantern"
+        ? 0.24 + 0.08 * Math.sin(tMs / 130)
+        : blueprintId === "frost_obelisk"
+          ? 0.18 + 0.06 * Math.sin(tMs / 320)
+          : blueprintId === "alchemical_mortar"
+            ? 0.2 + 0.06 * Math.sin(tMs / 240)
+            : 0.16;
+    drawAura(ctx, -0.04 * size, 0.54 * size, color, glowAlpha);
+    const dy = blueprintId === "alchemical_mortar" ? Math.sin(tMs / 240) * 0.02 * size : 0;
+    const drawSize = size * 0.98;
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.04 * size + dy, drawSize, drawSize);
+  } else {
+    plinth(ctx, u);
+    switch (blueprintId) {
     case "lantern": {
       ctx.fillStyle = FIELD.stone;
       ctx.fillRect(-0.07 * u, -0.05 * u, 0.14 * u, 0.65 * u);
@@ -127,6 +159,7 @@ export function drawNode(
       ctx.strokeStyle = color;
       ctx.stroke();
     }
+    }
   }
   if (level > 0) {
     ctx.beginPath();
@@ -158,6 +191,49 @@ export function drawThreat(
   const c = threatColor(blueprintId);
   ctx.save();
   ctx.translate(cx, cy);
+  const sprite = getThreatSprite(blueprintId);
+  if (sprite) {
+    const hop = Math.abs(s);
+    const cosine = Math.cos(phase * Math.PI * 2);
+    const drawSize =
+      blueprintId === "necromancer_lich"
+        ? 1.12 * size
+        : blueprintId === "bone_juggernaut"
+          ? 1.0 * size
+          : blueprintId === "mist_wraith"
+            ? 0.94 * size
+            : 0.88 * size;
+    const offsetY =
+      blueprintId === "mist_wraith"
+        ? (s * 0.07 - 0.05) * size
+        : blueprintId === "necromancer_lich"
+          ? (s * 0.06 - 0.08) * size
+          : blueprintId === "bone_juggernaut"
+            ? -hop * 0.04 * size
+            : -hop * 0.06 * size;
+    const angle =
+      blueprintId === "mist_wraith"
+        ? cosine * 0.06
+        : blueprintId === "necromancer_lich"
+          ? cosine * 0.04
+          : blueprintId === "bone_juggernaut"
+            ? s * 0.04
+            : s * 0.09;
+    const scaleX = blueprintId === "bone_juggernaut" ? 1 + 0.04 * hop : 1;
+    const scaleY = blueprintId === "bone_juggernaut" ? 1 - 0.04 * hop : 1;
+    drawShadow(ctx, 0.34 * size, drawSize * 0.28, drawSize * 0.1, 0.44);
+    if (blueprintId === "necromancer_lich") {
+      drawAura(ctx, offsetY, 0.62 * size, c, 0.26 + 0.08 * s);
+    }
+    ctx.save();
+    ctx.translate(0, offsetY);
+    ctx.rotate(angle);
+    ctx.scale(scaleX, scaleY);
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
   ctx.lineWidth = 1.5;
   switch (blueprintId) {
     case "crypt_crawler": {
@@ -261,6 +337,14 @@ export function drawBlocked(ctx: Ctx, cx: number, cy: number, size: number): voi
   const u = size / 2;
   ctx.save();
   ctx.translate(cx, cy);
+  const sprite = getBlockedSprite();
+  if (sprite) {
+    drawShadow(ctx, 0.36 * size, 0.32 * size, 0.11 * size, 0.46);
+    const drawSize = size * 0.96;
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.03 * size, drawSize, drawSize);
+    ctx.restore();
+    return;
+  }
   ctx.beginPath();
   ctx.moveTo(-0.5 * u, 0.7 * u);
   ctx.lineTo(-0.5 * u, -0.25 * u);
@@ -293,6 +377,29 @@ export function drawCore(ctx: Ctx, cx: number, cy: number, size: number, flash: 
   glow.addColorStop(1, rgba(color, 0));
   ctx.fillStyle = glow;
   ctx.fillRect(-1.3 * u, -1.3 * u, 2.6 * u, 2.6 * u);
+  const sprite = getCoreSprite();
+  if (sprite) {
+    ctx.save();
+    ctx.rotate(tMs / 6000);
+    ctx.strokeStyle = rgba(color, flash ? 0.75 : 0.35);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.88 * u, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    const pulse = 1 + 0.03 * Math.sin(tMs / 450);
+    const drawSize = size * 1.0 * pulse;
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.02 * size, drawSize, drawSize);
+    if (flash) {
+      ctx.strokeStyle = rgba(COLORS.dangerBlood, 0.85);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.5 * size, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
   ctx.rotate(tMs / 6000);
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.5;

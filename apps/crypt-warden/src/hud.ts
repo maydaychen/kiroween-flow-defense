@@ -1,5 +1,6 @@
 import type { TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
 import { VOCAB, type GameView, type Inspector, type Speed } from "./game";
+import { getNodeSpriteUrl } from "./sprite-assets";
 import { drawNode } from "./sprites";
 import { cssVariables } from "./theme";
 
@@ -65,15 +66,25 @@ function stat(cls: string, label: string): { wrap: HTMLElement; value: HTMLEleme
   return { wrap, value };
 }
 
-function sigil(blueprintId: string): HTMLCanvasElement {
+function sigil(blueprintId: string): HTMLElement {
+  const url = getNodeSpriteUrl(blueprintId);
+  if (url) {
+    return el("img", "card-icon", "", {
+      src: url,
+      alt: "",
+      width: "42",
+      height: "42",
+      decoding: "async"
+    });
+  }
   const c = el("canvas");
   const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
-  c.width = 36 * dpr;
-  c.height = 36 * dpr;
+  c.width = 42 * dpr;
+  c.height = 42 * dpr;
   const ctx = c.getContext("2d");
   if (ctx) {
     ctx.scale(dpr, dpr);
-    drawNode(ctx, blueprintId, 18, 18, 34, 0, 0);
+    drawNode(ctx, blueprintId, 21, 21, 38, 0, 0);
   }
   return c;
 }

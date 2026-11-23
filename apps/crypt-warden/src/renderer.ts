@@ -307,6 +307,8 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     layout = computeLayout(w, h, map.width, map.height);
     if (w <= 0 || h <= 0 || layout.cellSize <= 0) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, w, h);
     const f: Frame = { ctx, l: layout, view, t: nowMs };
     drawBackdrop(f, w, h);

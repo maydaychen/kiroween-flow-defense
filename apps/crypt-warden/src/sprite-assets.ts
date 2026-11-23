@@ -1,0 +1,74 @@
+import propCryptWardUrl from "./assets/sprites/prop-crypt-ward.png";
+import propGravestoneUrl from "./assets/sprites/prop-gravestone.png";
+import threatBoneJuggernautUrl from "./assets/sprites/threat-bone-juggernaut.png";
+import threatCryptCrawlerUrl from "./assets/sprites/threat-crypt-crawler.png";
+import threatMistWraithUrl from "./assets/sprites/threat-mist-wraith.png";
+import threatNecromancerLichUrl from "./assets/sprites/threat-necromancer-lich.png";
+import towerAlchemicalMortarUrl from "./assets/sprites/tower-alchemical-mortar.png";
+import towerFrostObeliskUrl from "./assets/sprites/tower-frost-obelisk.png";
+import towerLanternUrl from "./assets/sprites/tower-lantern.png";
+import towerSilverBallistaUrl from "./assets/sprites/tower-silver-ballista.png";
+
+const NODE_URLS: Readonly<Record<string, string>> = {
+  lantern: towerLanternUrl,
+  frost_obelisk: towerFrostObeliskUrl,
+  silver_ballista: towerSilverBallistaUrl,
+  alchemical_mortar: towerAlchemicalMortarUrl
+};
+
+const THREAT_URLS: Readonly<Record<string, string>> = {
+  crypt_crawler: threatCryptCrawlerUrl,
+  mist_wraith: threatMistWraithUrl,
+  bone_juggernaut: threatBoneJuggernautUrl,
+  necromancer_lich: threatNecromancerLichUrl
+};
+
+const cache = new Map<string, HTMLImageElement>();
+
+function warm(url: string): HTMLImageElement | null {
+  if (typeof Image === "undefined") return null;
+  let img = cache.get(url);
+  if (!img) {
+    img = new Image();
+    img.decoding = "async";
+    img.src = url;
+    cache.set(url, img);
+  }
+  return img;
+}
+
+function readyImage(url: string | undefined): HTMLImageElement | null {
+  if (!url) return null;
+  const img = warm(url);
+  return img && img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+// Preload all sprites on boot in browser contexts so later waves appear without decode pop-in.
+for (const url of [
+  ...Object.values(NODE_URLS),
+  ...Object.values(THREAT_URLS),
+  propGravestoneUrl,
+  propCryptWardUrl
+]) {
+  warm(url);
+}
+
+export function getNodeSpriteUrl(blueprintId: string): string | null {
+  return NODE_URLS[blueprintId] ?? null;
+}
+
+export function getNodeSprite(blueprintId: string): HTMLImageElement | null {
+  return readyImage(NODE_URLS[blueprintId]);
+}
+
+export function getThreatSprite(blueprintId: string): HTMLImageElement | null {
+  return readyImage(THREAT_URLS[blueprintId]);
+}
+
+export function getBlockedSprite(): HTMLImageElement | null {
+  return readyImage(propGravestoneUrl);
+}
+
+export function getCoreSprite(): HTMLImageElement | null {
+  return readyImage(propCryptWardUrl);
+}
