@@ -116,67 +116,67 @@ All code is TypeScript (strict, `noUncheckedIndexedAccess`). Constraints for eve
   - [x] 2.15 Checkpoint - Crypt Warden green
     - Run `pnpm typecheck`, `pnpm test:apps`, `pnpm test:power`, and `pnpm --filter @kiroween/crypt-warden build`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 3. Batch 3: Playable DDoS Bastion (`apps/ddos-bastion/src/`)
-  - [ ] 3.1 Implement `game.ts`
+- [x] 3. Batch 3: Playable DDoS Bastion (`apps/ddos-bastion/src/`)
+  - [x] 3.1 Implement `game.ts`
     - Same interface and helpers as Crypt `game.ts` (`createGame`, `GameView`, layout and pointer math) with Bastion `VOCAB` (syslog lines, `INCIDENT RESOLVED`, `SLA BREACHED`, `TRIGGER TRAFFIC SURGE`); `routeEnds` returns `(13,2)` and `(13,6)` and never assumes one merged endpoint
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 3.1, 3.2, 3.4, 3.5, 3.6, 3.8, 4.1, 4.2, 4.6, 4.7, 4.8, 4.9, 4.13, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 9.8, 9.10_
 
-  - [ ] 3.2 Register Bastion in the shared tests (mandatory)
+  - [x] 3.2 Register Bastion in the shared tests (mandatory)
     - Add `apps/ddos-bastion/src/game.ts` to `tests/apps/games.ts` with expectation `[(13,2), (13,6)]`; the existing layout and game tests then run against both apps
     - Run `pnpm test:apps`; all layout tests (Properties 4, 5, 8) must pass for both apps
     - _Requirements: 9.8, 11.6, 11.8_
 
-  - [ ] 3.3 Add `theme.ts` and `styles.css`
+  - [x] 3.3 Add `theme.ts` and `styles.css`
     - Constants from `apps/ddos-bastion/DESIGN.md` including `beamColor` (`edge_cdn` healthy, `rate_limiter` throttle, `waf_engine` waf, `elastic_pool` phosphor); no serif font, no `#e8e3d5`
     - 48 px single-row top bar, same responsive rules as Crypt, 300 to 340 px rail, no-scroll layout, Run_Overlay, tabular numerals
     - _Requirements: 2.5, 9.1, 9.2, 9.3, 9.4, 9.5_
 
-  - [ ] 3.4 Implement `sprites.ts`
+  - [x] 3.4 Implement `sprites.ts`
     - Four distinct device modules with protocol codes `CDN`, `LIM`, `WAF`, `POOL`, four distinct anomaly silhouettes, reserved switch, origin core cluster, generic fallback
     - _Requirements: 9.2, 9.7, 9.8, 9.12, 9.17_
 
-  - [ ] 3.5 Implement `audio.ts`
+  - [x] 3.5 Implement `audio.ts`
     - Same engine rules as Crypt with a 16-voice cap and the Bastion palette: rack click, four device cues (`elastic_pool` distinct), silence for unknown ids, SLA breach alarm, and a distinct `wave_cleared` confirmation cue
     - _Requirements: 7.1, 7.2, 7.4, 7.5, 7.6, 7.7, 9.16, 9.17_
 
-  - [ ] 3.6 Implement `renderer.ts`
+  - [x] 3.6 Implement `renderer.ts`
     - DPR sizing and layout as in Crypt; rack grid and scanlines (each at most 0.10 opacity), one continuous `link-trace` polyline per route, packet dashes driven by `animClockMs` (frozen on `HALT`), reserved switches on `blockedCells`, an origin core cluster on every `routeEnds` cell (exactly `(13,2)` and `(13,6)`), probe with ghost, range circle and integer Coverage_Count (omitted on blocked cells or off-grid), SLA border (600 ms flash, 1000 ms pulse at 30% integrity or lower), health bars, beams by device id, rings, throttle zone, `+reward` popups; skip effects with missing references
     - _Requirements: 3.1, 3.3, 3.5, 4.5, 4.12, 9.7, 9.8, 9.9, 9.10, 9.11, 9.12, 9.13, 9.14, 9.15, 9.17_
 
-  - [ ] 3.7 Implement `hud.ts`
+  - [x] 3.7 Implement `hud.ts`
     - Incident ID, `Compute`, `SLA %`, wave, score, speed control (`1x`, `2x`, `HALT`), mute toggle, `TRIGGER TRAFFIC SURGE`, four device cards with `CDN`, `LIM`, `WAF`, `POOL` codes and unchanged Blueprint names (`Edge CDN Cache`, `Token Bucket Limiter`, `WAF Rule Engine`, `Elastic Worker Pool`), telemetry inspector with `Decommission` and Kernel refund, syslog stream, rejection toast, Run_Overlay (`INCIDENT RESOLVED` or `SLA BREACHED`, retry), `showBlueprintErrors`
     - _Requirements: 1.3, 2.4, 4.1, 4.3, 4.4, 4.8, 4.9, 4.10, 4.11, 5.1, 5.2, 5.3, 5.4, 5.6, 5.7, 6.3, 7.3, 9.2, 9.3, 9.4, 9.5, 9.6_
 
-  - [ ] 3.8 Wire `main.ts`
+  - [x] 3.8 Wire `main.ts`
     - Same wiring and package checks as Task 2.14 for `apps/ddos-bastion`, draining events to the audio engine so `wave_cleared` plays
     - Confirm `pnpm --filter @kiroween/ddos-bastion build` passes
     - _Requirements: 1.4, 1.8, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 3.3, 3.7, 3.8, 4.13, 5.5, 7.2, 7.5, 9.16_
 
-  - [ ] 3.9 Checkpoint - Both apps green
+  - [x] 3.9 Checkpoint - Both apps green
     - Run `pnpm typecheck`, `pnpm test:core`, `pnpm test:apps`, `pnpm test:power`, `pnpm validate:blueprints`, and both `pnpm --filter @kiroween/crypt-warden build` and `pnpm --filter @kiroween/ddos-bastion build`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 4. Batch 4: Documentation and full verification
-  - [ ] 4.1 Write `docs/MANUAL_QA.md`
+- [x] 4. Batch 4: Documentation and full verification
+  - [x] 4.1 Write `docs/MANUAL_QA.md`
     - Per-app checklists (expected observable result plus pass/fail) for placement preview, range circles, effects, sounds, mute, 1280x720 and 1024 px layouts, and instant first frame
     - _Requirements: 11.10_
 
-  - [ ] 4.2 Update `README.md`
+  - [x] 4.2 Update `README.md`
     - Describe both apps as playable games (no "shell" wording); list `pnpm check`, `pnpm dev:crypt` (`http://localhost:5173`), `pnpm dev:bastion` (`http://localhost:5174`), `pnpm preview:crypt` (`http://localhost:4173`), `pnpm preview:bastion` (`http://localhost:4174`), each with a one-line description; confirm each exists in root `package.json`
     - Per app: every hotkey with its action, targeting modes (`first`, `strongest`, `closest`), upgrades, 70% sell refund, speed options, mute toggle, Run_Overlay
     - _Requirements: 12.5, 12.6, 12.8_
 
-  - [ ] 4.3 Run the full `pnpm check` and fix failures
+  - [x] 4.3 Run the full `pnpm check` and fix failures
     - Run `pnpm check`; on any failing step, fix the cause and re-run until exit code 0 within 300 seconds
     - Note the vitest test file and test case counts reported by the run
     - _Requirements: 12.1, 12.2_
 
-  - [ ] 4.4 Update `ROADMAP.md`
+  - [x] 4.4 Update `ROADMAP.md`
     - Move each app Phase 2 entry to recently completed with a `YYYY-MM-DD HH:mm` timestamp; add the run date and time, result `pass`, and the vitest file and case counts from Task 4.3
     - If Task 1.6 tuned a Blueprint, record each wave `pressureRatio` (2 decimals) and the warning count with a reason per warning
     - Check `README.md`, `ROADMAP.md`, `AGENTS.md`, and `docs/` for `/Users/`, `/home/`, `C:\Users\`, and secret-like assignments
     - _Requirements: 10.6, 12.7, 12.8_
 
-  - [ ] 4.5 Checkpoint - Final verification
+  - [x] 4.5 Checkpoint - Final verification
     - Re-run `pnpm check` after the documentation edits and confirm exit code 0 and unchanged counts. Ensure all tests pass, ask the user if questions arise.
 
 ## Notes

@@ -1,7 +1,20 @@
 import { APPS, type AppEntry } from "./apps";
 
+type CryptGame = typeof import("../../apps/crypt-warden/src/game");
+
+/** Widens literal strings and numbers, because each app has its own wording and timings. */
+type Widen<T> = T extends string
+  ? string
+  : T extends number
+    ? number
+    : T extends (...args: never[]) => unknown
+      ? T
+      : T extends object
+        ? { [K in keyof T]: Widen<T[K]> }
+        : T;
+
 /** Shape every app `game.ts` must export (Crypt Warden is the reference). */
-export type GameModule = typeof import("../../apps/crypt-warden/src/game");
+export type GameModule = Widen<CryptGame>;
 
 export interface GameEntry {
   app: AppEntry;
@@ -14,11 +27,15 @@ function appBySlug(slug: string): AppEntry {
   return app;
 }
 
-/** Registry of app game modules. Task 3.2 adds ddos-bastion. */
+/** Registry of app game modules. */
 export const GAMES: GameEntry[] = [
   {
     app: appBySlug("crypt-warden"),
     load: () => import("../../apps/crypt-warden/src/game")
+  },
+  {
+    app: appBySlug("ddos-bastion"),
+    load: () => import("../../apps/ddos-bastion/src/game")
   }
 ];
 

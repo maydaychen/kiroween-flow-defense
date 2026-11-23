@@ -3,16 +3,17 @@
 ## Current Milestone
 
 - **Phase 1 (Completed)**: Initialize repository foundation, zero-DOM `@kiroween/flow-defense-core` simulation kernel with `fast-check` PBT coverage, custom Kiro Power (`power/`), `.kiro/` steering/hooks, and two contract-ready Vite app shells (`apps/crypt-warden`, `apps/ddos-bastion`).
-- **Phase 2 (Next in Kiro IDE)**: Create native Kiro Specs under `.kiro/specs/` using `flow-defense-power` to generate full Canvas 2D battlefields, interactive HUDs, and procedural WebAudio SFX for both sub-apps.
+- **Phase 2 (Completed)**: Playable Canvas 2D battlefields, interactive HUDs, and procedural WebAudio SFX for both sub-apps, built from the native Kiro Spec `.kiro/specs/flow-defense-apps-completion/`.
 - **Phase 3 (Submission)**: Deploy both `dist/` builds to public static URLs, record the `< 3` min YouTube walkthrough, publish the Kiroween blog/social posts, and submit on Devpost before `2026-12-04 14:00 PST`.
 
 ## 进行中
 
-- `apps/crypt-warden` full HTML5 Canvas 2D gameplay renderer, HUD, and procedural WebAudio synthesizer (pending native Kiro Spec execution).
-- `apps/ddos-bastion` full NOC topology Canvas 2D renderer, telemetry HUD, and procedural WebAudio synthesizer (pending native Kiro Spec execution).
+- 暂无进行中的开发项；Phase 3 提交准备见上方 Current Milestone。
 
 ## 最近完成
 
+- `2026-11-24 00:44` `apps/crypt-warden` Phase 2 完成：HTML5 Canvas 2D 战场渲染、HUD（热键 `1`-`4`/`Escape`、索敌模式、升级、70% 出售返还、倍速、静音、Run_Overlay）与程序化 WebAudio 音效。
+- `2026-11-24 00:44` `apps/ddos-bastion` Phase 2 完成：NOC 拓扑 Canvas 2D 渲染、遥测 HUD（同上交互与 Run_Overlay）与程序化 WebAudio 音效；新增 `docs/MANUAL_QA.md` 人工验收清单与 README 玩法说明。
 - `2026-11-20 01:12` 初始化独立 Git 仓库（`main` 分支）、MIT `LICENSE`、合并 `.gitignore`（保留 `.kiro/` 与 `pnpm-lock.yaml`）与 `pnpm` monorepo 工作区配置。
 - `2026-11-20 01:12` 实现零 DOM 依赖的 `@kiroween/flow-defense-core` 核心引擎（正交路径展开、蓝图边界校验、不可变命令派发、固定 `<= 100ms` 子步仿真、克制/护甲/减速/溅射结算）及 4 个单元测试 + 5 组 `fast-check` 属性测试。
 - `2026-11-20 01:12` 完成零外部依赖 Kiro Power（`power/plugin.json`、`power/mcp.json`、`power/scripts/mcp-server.mjs`、`power/scripts/validate-blueprint.mjs`、`power/skills/summon-defense-app/SKILL.md`）及 `.kiro/steering/*.md`、`.kiro/hooks/*.json` 配置。
@@ -26,3 +27,10 @@
   - `node power/scripts/self-test.mjs` 通过 Kiro `AgentPluginLoader` 规范校验及 stdio MCP `initialize`、`tools/list` 和 3 个 `tools/call` 端到端调用；
   - `node power/scripts/validate-blueprint.mjs` 验证 `apps/crypt-warden/src/blueprint.json` 与 `apps/ddos-bastion/src/blueprint.json`（各 14x9 网格、90 可建格、5 波次）通过且 0 警告；
   - `pnpm -r build` 三个工作区均构建成功。
+
+- `2026-11-24 00:44` 全量校验命令 `pnpm check` 通过（退出码 0）：
+  - `pnpm test:core`：2 个测试文件、9 个测试用例全部通过；
+  - `pnpm test:apps`：4 个测试文件、60 个测试用例全部通过（两个应用的确定性胜负冒烟、布局与指针属性测试）；
+  - `pnpm test:power` 与 `pnpm validate:blueprints` 通过，两份蓝图均为 14x9 网格、5 波次、0 警告，未调整蓝图；
+  - `pressureRatio`（W1-W5）：`crypt-warden` 0.20 / 0.27 / 0.19 / 0.23 / 0.22；`ddos-bastion` 0.23 / 0.31 / 0.20 / 0.25 / 0.29；
+  - `pnpm build` 与两个应用的 `build` 均成功。
