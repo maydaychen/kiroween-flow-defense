@@ -26,7 +26,7 @@ Setup: run `pnpm dev:crypt` (`http://localhost:5173`) or `pnpm dev:bastion` (`ht
 | 16 | Clear all five waves | The Run_Overlay shows the `Victory` stamp, score, Crypt Ward, waves cleared, and eliminations. | |
 | 17 | Let the Crypt Ward reach 0 | The Run_Overlay shows the `Defeat` stamp. | |
 | 18 | Click `Keep Vigil Again` | The run resets to wave 1 with starting Soul and Crypt Ward, and the overlay closes. | |
-| 19 | Resize the window to 1024 px wide | The top bar wraps and secondary labels hide. The battlefield stays fully visible, and the page does not scroll. | |
+| 19 | Resize the window to 1024 px wide | Secondary labels hide cleanly, and the top bar wraps only if needed. All top-bar controls and the battlefield stay visible and unclipped, and the page does not scroll horizontally. | |
 | 20 | Use a browser zoom or a high-DPI display | The canvas stays crisp, with no stretched or blurry drawing. | |
 
 ## DDoS Bastion

@@ -195,7 +195,10 @@ export function createAudio(profile: AudioProfile, blueprint: WorldBlueprint): A
 
   function setMuted(next: boolean): void {
     muted = next;
-    if (ctx && master) master.gain.setTargetAtTime(muted ? 0 : MASTER_LEVEL, ctx.currentTime, 0.015);
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(muted ? 0 : MASTER_LEVEL, now);
   }
 
   return {

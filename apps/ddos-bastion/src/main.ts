@@ -44,11 +44,13 @@ function boot(): void {
   hud.canvas.addEventListener("pointermove", (e) => game.hover(cellAt(e)));
   hud.canvas.addEventListener("pointerleave", () => game.hover(null));
   hud.canvas.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
     const cell = cellAt(e);
     game.hover(cell);
     game.pointerDown(cell);
   });
   hud.canvas.addEventListener("pointerup", (e) => {
+    if (e.button !== 0) return;
     game.pointerUp(cellAt(e));
     if (e.pointerType !== "mouse") game.hover(null);
   });
@@ -57,6 +59,7 @@ function boot(): void {
   // The first user gesture unlocks audio; later gestures retry a suspended context.
   const unlock = (): void => audio.unlock();
   window.addEventListener("pointerdown", unlock, true);
+  window.addEventListener("pointerup", unlock, true);
   window.addEventListener("keydown", unlock, true);
 
   window.addEventListener("keydown", (e) => {

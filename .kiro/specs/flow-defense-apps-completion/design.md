@@ -23,9 +23,9 @@ This design turns `apps/crypt-warden` and `apps/ddos-bastion` into playable game
 
 ### Research notes
 
-- Browsers keep an `AudioContext` suspended until a user gesture, so the engine creates or resumes it on the first `pointerdown` or `keydown` ([MDN: Web Audio best practices](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices)).
-- A sharp canvas needs backing size equal to CSS size times `devicePixelRatio`, drawn through one context scale ([MDN: devicePixelRatio](https://developer.mozilla.org/en-US/docs/Web/API/Window/devicePixelRatio)). The ratio changes when a window moves between displays, so the renderer compares cached size and ratio at the start of every frame instead of relying on an event.
-- `vite preview` serves `dist` and accepts `--port` and `--strictPort` ([Vite: static deploy](https://vite.dev/guide/static-deploy.html)). It does not build, so the root preview scripts guard on `dist/index.html`.
+- Browsers keep an `AudioContext` suspended until a user gesture, so the engine creates or resumes it on the first `pointerdown` or `keydown` (MDN: Web Audio API best practices).
+- A sharp canvas needs backing size equal to CSS size times `devicePixelRatio`, drawn through one context scale (MDN: Window.devicePixelRatio). The ratio changes when a window moves between displays, so the renderer compares cached size and ratio at the start of every frame instead of relying on an event.
+- `vite preview` serves `dist` and accepts `--port` and `--strictPort` (Vite guide: Deploying a static site). It does not build, so the root preview scripts guard on `dist/index.html`.
 
 ## Architecture
 
