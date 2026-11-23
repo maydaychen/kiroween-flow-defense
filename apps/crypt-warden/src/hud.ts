@@ -1,6 +1,6 @@
 import type { TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
 import { VOCAB, type GameView, type Inspector, type Speed } from "./game";
-import { getNodeSpriteUrl } from "./sprite-assets";
+import { getBrandSpriteUrl, getNodeSpriteUrl } from "./sprite-assets";
 import { drawNode } from "./sprites";
 import { cssVariables } from "./theme";
 
@@ -96,7 +96,17 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
 
   /* top bar */
   const top = el("header", "topbar");
-  const title = el("h1", "title", blueprint.title.split(":")[0] ?? blueprint.title);
+  const title = el("h1", "title");
+  title.append(
+    el("img", "brand-icon", "", {
+      src: getBrandSpriteUrl(),
+      alt: "",
+      width: "30",
+      height: "30",
+      decoding: "async"
+    }),
+    document.createTextNode(blueprint.title.split(":")[0] ?? blueprint.title)
+  );
   const soul = stat("soul", budgetLabel);
   const ward = stat("ward", integrityLabel);
   const wave = stat("wave", "Wave");

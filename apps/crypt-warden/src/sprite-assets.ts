@@ -1,3 +1,4 @@
+import brandSpiritUrl from "./assets/sprites/brand-spirit.png";
 import propCryptWardUrl from "./assets/sprites/prop-crypt-ward.png";
 import propGravestoneUrl from "./assets/sprites/prop-gravestone.png";
 import threatBoneJuggernautUrl from "./assets/sprites/threat-bone-juggernaut.png";
@@ -45,12 +46,17 @@ function readyImage(url: string | undefined): HTMLImageElement | null {
 
 // Preload all sprites on boot in browser contexts so later waves appear without decode pop-in.
 for (const url of [
+  brandSpiritUrl,
   ...Object.values(NODE_URLS),
   ...Object.values(THREAT_URLS),
   propGravestoneUrl,
   propCryptWardUrl
 ]) {
   warm(url);
+}
+
+export function getBrandSpriteUrl(): string {
+  return brandSpiritUrl;
 }
 
 export function getNodeSpriteUrl(blueprintId: string): string | null {

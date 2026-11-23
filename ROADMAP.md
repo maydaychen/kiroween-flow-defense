@@ -12,6 +12,7 @@
 
 ## 最近完成
 
+- `2026-11-24 01:50` 融入 Kiro 小幽灵视觉灵感：新增手绘哥特风守护灵图标 `brand-spirit.png`（顶栏标题徽标 + 页面 Favicon）并升级 `prop-crypt-ward.png` 为“古石结界环护佑 Kiro 风小幽灵圣晶”形象。
 - `2026-11-24 01:41` 使用本机 `codex` 内置 `image_generation` 为 `apps/crypt-warden` 生成 10 张暗黑可爱风（Spooky-Cute）`256x256` RGBA 透明 PNG 图标（4 座防御塔、4 种亡灵怪、墓碑与结界核心），保留原程序化矢量兜底并在画布、侧栏卡片与页面图标生效。
 - `2026-11-24 01:16` 完成 Codex 两轮只读交叉审查与 P0/P1 修复（`c51b1d2`），并通过两个独立应用构建产物的真实浏览器预览验收（`4173` / `4174`）。
 - `2026-11-24 00:44` `apps/crypt-warden` Phase 2 完成：HTML5 Canvas 2D 战场渲染、HUD（热键 `1`-`4`/`Escape`、索敌模式、升级、70% 出售返还、倍速、静音、Run_Overlay）与程序化 WebAudio 音效。
@@ -22,6 +23,11 @@
 - `2026-11-20 01:12` 创建两个独立应用壳子 `apps/crypt-warden` 与 `apps/ddos-bastion`，各自包含 `DESIGN.md`、`src/blueprint.json`（5 波次、4 节点、4 威胁）及可编译的 Vite 入口壳子，并补充 `AGENTS.md`、`README.md` 与 `docs/KIRO_PLAYBOOK.md`。
 
 ## 最近验证
+
+- `2026-11-24 01:50` Kiro 风幽灵守护灵徽标与结界核心复检通过：
+  - `brand-spirit.png`（`68K`）与新版 `prop-crypt-ward.png`（`99K`）均通过真实透明 Alpha 校验与目视复核；
+  - `pnpm check` 全量通过（退出码 `0`）：`typecheck`、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（4 文件 / 60 用例）、`pnpm test:power`、`pnpm validate:blueprints` 与 `pnpm -r build` 全部成功，`dist/index.html` 已指向打包后的 Favicon；
+  - `http://localhost:4173/` 真实浏览器复检（`1280x720` 与 `1024x768`）通过：0 控制台与网络报错，`1024x768` 无横向滚动或控件裁切，顶栏 `30x30` 守护灵徽标与终点 `(13, 2)` 结界神龛渲染清晰。
 
 - `2026-11-24 01:41` `apps/crypt-warden` 图标接入后全量复检与实测通过：
   - 10 张 PNG 经 `sips` 与 RGBA Alpha 校验确认均含真实透明通道（`256x256`，单张体积 `56K`--`103K`）；
