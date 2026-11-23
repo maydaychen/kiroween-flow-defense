@@ -1,43 +1,85 @@
-import { createSimulation, validateBlueprint, type WorldBlueprint } from "@kiroween/flow-defense-core";
+/// <reference types="vite/client" />
+import { validateBlueprint, type WorldBlueprint } from "@kiroween/flow-defense-core";
+import "./styles.css";
 import rawBlueprint from "./blueprint.json";
+import { CRYPT_AUDIO, createAudio } from "./audio";
+import { createGame, pointerToCell } from "./game";
+import { createHud, showBlueprintErrors } from "./hud";
+import { createRenderer } from "./renderer";
 
-const blueprint = rawBlueprint as WorldBlueprint;
-const validation = validateBlueprint(blueprint);
-const simulation = createSimulation(blueprint);
+function boot(): void {
+  const root = document.getElementById("app");
+  if (!root) return;
 
-const root = document.getElementById("app");
-if (root) {
-  const buildableCount =
-    blueprint.map.width * blueprint.map.height - simulation.occupiedCells.size;
+  const blueprint = rawBlueprint as unknown as WorldBlueprint;
+  const validation = validateBlueprint(blueprint);
+  if (!validation.valid) {
+    showBlueprintErrors(root, validation.issues);
+    return;
+  }
 
-  root.innerHTML = `
-    <main style="max-width:780px;margin:48px auto;padding:24px;background:#121721;border:1px solid #2a3548;border-radius:10px;">
-      <p style="margin:0 0 8px;color:#34d399;font-family:ui-monospace,monospace;font-size:12px;">
-        SKELETON CREW APP #1 • CONTRACT VERIFIED (${validation.valid ? "PASS" : "FAIL"})
-      </p>
-      <h1 style="margin:0 0 12px;font-family:Georgia,serif;color:#f59e0b;">${blueprint.title}</h1>
-      <p style="margin:0 0 18px;color:#94a0b8;line-height:1.5;">
-        Kernel state initialized from <code>@kiroween/flow-defense-core</code>. Summon the full HTML5 Canvas vigil
-        battlefield and procedural WebAudio SFX inside <strong>Kiro.app</strong> using the <code>summon-defense-app</code> skill.
-      </p>
-      <dl style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:0;font-family:ui-monospace,monospace;font-size:13px;">
-        <div style="background:#1a2230;padding:12px;border-radius:8px;border:1px solid #2a3548;">
-          <dt style="color:#94a0b8;">Grid / Buildable</dt>
-          <dd style="margin:4px 0 0;font-weight:700;">${blueprint.map.width}x${blueprint.map.height} (${buildableCount} open)</dd>
-        </div>
-        <div style="background:#1a2230;padding:12px;border-radius:8px;border:1px solid #2a3548;">
-          <dt style="color:#94a0b8;">${blueprint.resources.budgetLabel}</dt>
-          <dd style="margin:4px 0 0;font-weight:700;color:#f59e0b;">${simulation.budget}</dd>
-        </div>
-        <div style="background:#1a2230;padding:12px;border-radius:8px;border:1px solid #2a3548;">
-          <dt style="color:#94a0b8;">${blueprint.resources.integrityLabel}</dt>
-          <dd style="margin:4px 0 0;font-weight:700;color:#34d399;">${simulation.integrity}</dd>
-        </div>
-        <div style="background:#1a2230;padding:12px;border-radius:8px;border:1px solid #2a3548;">
-          <dt style="color:#94a0b8;">Waves / Towers</dt>
-          <dd style="margin:4px 0 0;font-weight:700;">${blueprint.waves.length} waves / ${blueprint.nodeTypes.length} towers</dd>
-        </div>
-      </dl>
-    </main>
-  `;
+  const game = createGame(blueprint);
+  const audio = createAudio(CRYPT_AUDIO, blueprint);
+  const hud = createHud(root, blueprint, {
+    arm: (index) => game.armBuild(index),
+    startWave: () => game.startWave(),
+    setSpeed: (s) => game.setSpeed(s),
+    toggleMute: () => {
+      audio.setMuted(!audio.muted);
+      hud.setMuted(audio.muted);
+    },
+    setTargeting: (mode) => game.setTargeting(mode),
+    upgrade: () => game.upgradeSelected(),
+    sell: () => game.sellSelected(),
+    retry: () => game.retry()
+  });
+  const renderer = createRenderer(hud.canvas, hud.stage);
+  const { width, height } = blueprint.map;
+
+  const cellAt = (e: PointerEvent) => {
+    const rect = hud.canvas.getBoundingClientRect();
+    return pointerToCell(renderer.layout, e.clientX - rect.left, e.clientY - rect.top, width, height);
+  };
+
+  hud.canvas.addEventListener("pointermove", (e) => game.hover(cellAt(e)));
+  hud.canvas.addEventListener("pointerleave", () => game.hover(null));
+  hud.canvas.addEventListener("pointerdown", (e) => {
+    const cell = cellAt(e);
+    game.hover(cell);
+    game.pointerDown(cell);
+  });
+  hud.canvas.addEventListener("pointerup", (e) => {
+    game.pointerUp(cellAt(e));
+    if (e.pointerType !== "mouse") game.hover(null);
+  });
+  hud.canvas.addEventListener("pointercancel", () => game.pointerCancel());
+
+  // The first user gesture unlocks audio; later gestures retry a suspended context.
+  const unlock = (): void => audio.unlock();
+  window.addEventListener("pointerdown", unlock, true);
+  window.addEventListener("keydown", unlock, true);
+
+  window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape") {
+      game.clearSelection();
+    } else if (e.key >= "1" && e.key <= "4") {
+      game.armBuild(Number(e.key));
+    }
+  });
+
+  let last = -1;
+  const frame = (ts: number): void => {
+    const delta = last < 0 ? 0 : ts - last;
+    last = ts;
+    game.tick(delta);
+    audio.beginFrame();
+    audio.handle(game.drainEvents(), game.view.nodeNames);
+    renderer.render(game.view, ts);
+    hud.update(game.view, game.inspect());
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
+
+boot();

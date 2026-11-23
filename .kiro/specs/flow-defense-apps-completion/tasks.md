@@ -49,71 +49,71 @@ All code is TypeScript (strict, `noUncheckedIndexedAccess`). Constraints for eve
   - [x] 1.8 Checkpoint - Batch 1 green
     - Run `pnpm test:core`, `pnpm test:apps`, `pnpm test:power`, `pnpm typecheck`, and `pnpm validate:blueprints`. Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 2. Batch 2: Playable Crypt Warden (`apps/crypt-warden/src/`)
-  - [ ] 2.1 Implement pure helpers in `game.ts`
+- [x] 2. Batch 2: Playable Crypt Warden (`apps/crypt-warden/src/`)
+  - [x] 2.1 Implement pure helpers in `game.ts`
     - `effectiveDpr`, `backingSize`, `computeLayout`, `cellCenter`, `pointerToCell`, `frameDt`, `routeEnds`, `coverageCount`, `isFreeCell`, and the `Speed`, `Layout` types
     - _Requirements: 1.5, 3.1, 3.2, 3.4, 3.5, 3.6, 8.8, 8.9_
 
-  - [ ] 2.2 Implement `createGame` and `GameView` in `game.ts`
+  - [x] 2.2 Implement `createGame` and `GameView` in `game.ts`
     - `dispatch` via `applyCommand` with Kernel-ordered `ingest`, `tick` scheduler, selection and armed-build state machine (`armBuild`, `hover`, `pointerDown`, `pointerUp`, `pointerCancel`, `clearSelection`), `startWave`, `setSpeed`, `upgradeSelected`, `sellSelected`, `setTargeting`, `inspect`, `retry`, `drainEvents`
     - Event feed (50 lines max, Crypt `VOCAB`), `nodeNames`, `lastSeen`, effects store with lifetimes, 3 s rejection toast, wave and elimination counts, `maxSlowMs`
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.6, 1.7, 1.8, 3.8, 4.1, 4.2, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11, 4.13, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6_
 
-  - [ ] 2.3 Write layout and pointer tests (mandatory)
+  - [x] 2.3 Write layout and pointer tests (mandatory)
     - Create `tests/apps/games.ts` (registry of app `game.ts` modules and their route-end expectations; Crypt only for now) and `tests/apps/layout.test.ts` using `describe.each`
     - Examples: cell-center round trip, invalid device pixel ratio fallback, `routeEnds` returns `[(13,2)]` for Crypt, `coverageCount` including `0`
     - Properties (one test each, at least 100 runs): **Property 4: Pointer and cell mapping**, **Property 5: Layout fits the container**, **Property 8: Route ends are unique last cells**
     - **Validates: Requirements 3.1, 3.2, 3.4, 3.5, 3.6, 3.8, 9.8, 11.6, 11.8**
     - _Requirements: 3.1, 3.2, 3.4, 3.5, 3.6, 3.8, 11.6, 11.8_
 
-  - [ ]* 2.4 Write `game.test.ts` examples
+  - [x]* 2.4 Write `game.test.ts` examples
     - Create `tests/apps/game.test.ts` with `describe.each` over the registry: `nodeNames` retention after sale and raw-id fallback, `lastSeen` retention and popup position (skipped when absent), `retry()` resets every field, `pointerCancel` dispatches nothing, key index out of range, `Escape`
     - _Requirements: 4.2, 4.13, 3.8, 5.7, 6.4, 6.5, 6.6_
 
-  - [ ]* 2.5 Write property test for rejected dispatch
+  - [x]* 2.5 Write property test for rejected dispatch
     - **Property 2: Rejected dispatch changes nothing**
     - **Validates: Requirements 1.3, 11.7**
 
-  - [ ]* 2.6 Write property test for the frame scheduler
+  - [x]* 2.6 Write property test for the frame scheduler
     - **Property 3: Frame scheduler**
     - **Validates: Requirements 1.4, 1.5, 1.6, 5.4**
 
-  - [ ]* 2.7 Write property test for event feed bound and content
+  - [x]* 2.7 Write property test for event feed bound and content
     - **Property 6: Event feed bound and content**
     - **Validates: Requirements 6.1, 6.2, 6.3, 11.7**
 
-  - [ ]* 2.8 Write property test for node click selection
+  - [x]* 2.8 Write property test for node click selection
     - **Property 7: Node click selects without disarming**
     - **Validates: Requirements 4.6, 4.7, 11.7**
 
-  - [ ] 2.9 Add `theme.ts` and `styles.css`
+  - [x] 2.9 Add `theme.ts` and `styles.css`
     - Constants from `apps/crypt-warden/DESIGN.md` (`COLORS`, `FONTS`, `RADII`, `SPACING`, tower beam colors), no Bastion cyan or magenta
     - 100dvh no-scroll grid, 52 px single-row top bar at 1280 px and wider, wrapping from 1024 to 1279 px with secondary labels hidden, 300 to 340 px right rail, Run_Overlay, tabular numerals, serif only for title, wave banner, and overlay stamp
     - _Requirements: 2.5, 8.1, 8.2, 8.3, 8.4, 8.5_
 
-  - [ ] 2.10 Implement `sprites.ts`
+  - [x] 2.10 Implement `sprites.ts`
     - `drawNode`, `drawThreat`, `drawBlocked` (gravestone), `drawCore` (ward sigil): four pairwise-distinct tower silhouettes, four distinct undead silhouettes with looping poses (period 200 to 2000 ms), generic fallback for unknown ids
     - _Requirements: 8.7, 8.8, 8.10, 9.17_
 
-  - [ ] 2.11 Implement `renderer.ts`
+  - [x] 2.11 Implement `renderer.ts`
     - `createRenderer(canvas, container)` with DPR sizing and a per-frame size and ratio check, skipping drawing at 0 size
     - Lantern light, `route-earth` path with runes, mist, gravestones on `blockedCells`, ward sigil on every `routeEnds` cell with 600 ms leak flash, free-cell highlight, placement preview with dashed range circle, selected-node range circle, level numbers, health bars, beams, splash rings, frost halo and slow bar, reward popups; skip effects with missing references
     - _Requirements: 3.1, 3.3, 3.5, 4.5, 4.12, 8.7, 8.8, 8.9, 8.10, 8.11, 8.12, 8.13, 9.17_
 
-  - [ ] 2.12 Implement `audio.ts`
+  - [x] 2.12 Implement `audio.ts`
     - `createAudio(profile)` with gesture unlock, no-op without `AudioContext`, mute with master gain 0, 8 `node_fired` voices per frame, 8-voice cap, Crypt palette (thud, four tower voices, chill pulse, breach alarm, bell)
     - _Requirements: 7.1, 7.2, 7.4, 7.5, 7.6, 7.7, 8.14, 8.16_
 
-  - [ ] 2.13 Implement `hud.ts`
+  - [x] 2.13 Implement `hud.ts`
     - `createHud(root, blueprint, handlers)` with title, Soul, Crypt Ward, wave, score, speed control (`1x`, `2x`, `Pause`), mute toggle (`sound on` / `muted`), `Start Vigil Wave`, four tower cards with hotkey badges, inspector (targeting, upgrade and `Dismantle` with Kernel values), battle chronicle with own-container scroll, rejection toast, Run_Overlay with `Victory` or `Defeat` stamp and replay, `showBlueprintErrors`; update the DOM only when a value changes
     - _Requirements: 1.3, 2.4, 4.1, 4.3, 4.4, 4.8, 4.9, 4.10, 4.11, 5.1, 5.2, 5.3, 5.4, 5.6, 5.7, 6.3, 7.3, 8.2, 8.3, 8.5, 8.6, 8.15_
 
-  - [ ] 2.14 Wire `main.ts`
+  - [x] 2.14 Wire `main.ts`
     - Validate the Blueprint (show issues and stop on failure), create Renderer, Audio, HUD, and Game, route Pointer Events and keys `1` to `4` and `Escape`, run the `requestAnimationFrame` loop (first-frame delta 0), drain events to Audio each frame
     - Confirm `package.json` dependencies, no cross-app or Kernel `src/` imports, files under 500 lines, and `pnpm --filter @kiroween/crypt-warden build` passes
     - _Requirements: 1.4, 1.8, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 3.3, 3.7, 3.8, 4.13, 5.5, 7.2, 7.5_
 
-  - [ ] 2.15 Checkpoint - Crypt Warden green
+  - [x] 2.15 Checkpoint - Crypt Warden green
     - Run `pnpm typecheck`, `pnpm test:apps`, `pnpm test:power`, and `pnpm --filter @kiroween/crypt-warden build`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 3. Batch 3: Playable DDoS Bastion (`apps/ddos-bastion/src/`)

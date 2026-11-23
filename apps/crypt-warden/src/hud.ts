@@ -1,0 +1,294 @@
+import type { TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
+import { VOCAB, type GameView, type Inspector, type Speed } from "./game";
+import { drawNode } from "./sprites";
+import { cssVariables } from "./theme";
+
+export interface HudHandlers {
+  arm(index: number): void;
+  startWave(): void;
+  setSpeed(s: Speed): void;
+  toggleMute(): void;
+  setTargeting(mode: TargetingMode): void;
+  upgrade(): void;
+  sell(): void;
+  retry(): void;
+}
+
+export interface Hud {
+  readonly canvas: HTMLCanvasElement;
+  readonly stage: HTMLElement;
+  update(view: GameView, inspector: Inspector | null): void;
+  setMuted(muted: boolean): void;
+}
+
+const TARGET_MODES: TargetingMode[] = ["first", "strongest", "closest"];
+const SPEEDS: { id: Speed; label: string }[] = [
+  { id: "1x", label: "1x" },
+  { id: "2x", label: "2x" },
+  { id: "pause", label: "Pause" }
+];
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  cls = "",
+  text = "",
+  attrs: Record<string, string> = {}
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text) node.textContent = text;
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+
+function applyTheme(): void {
+  const style = document.documentElement.style;
+  for (const [k, v] of Object.entries(cssVariables())) style.setProperty(k, v);
+}
+
+/** Shows each Blueprint issue with its path and message instead of the battlefield. */
+export function showBlueprintErrors(root: HTMLElement, issues: readonly ValidationIssue[]): void {
+  applyTheme();
+  const box = el("section", "errors");
+  box.append(el("h1", "", "The vigil cannot begin"));
+  box.append(el("p", "", "The Blueprint failed validation:"));
+  const list = el("ul");
+  for (const issue of issues) list.append(el("li", "", `${issue.path}: ${issue.message}`));
+  box.append(list);
+  root.replaceChildren(box);
+}
+
+function stat(cls: string, label: string): { wrap: HTMLElement; value: HTMLElement } {
+  const wrap = el("div", `stat ${cls}`);
+  const value = el("output", "num", "0");
+  wrap.append(el("span", "stat-label", label), value);
+  return { wrap, value };
+}
+
+function sigil(blueprintId: string): HTMLCanvasElement {
+  const c = el("canvas");
+  const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
+  c.width = 36 * dpr;
+  c.height = 36 * dpr;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.scale(dpr, dpr);
+    drawNode(ctx, blueprintId, 18, 18, 34, 0, 0);
+  }
+  return c;
+}
+
+export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHandlers): Hud {
+  applyTheme();
+  const { budgetLabel, integrityLabel, maxIntegrity } = blueprint.resources;
+  const totalWaves = blueprint.waves.length;
+
+  /* top bar */
+  const top = el("header", "topbar");
+  const title = el("h1", "title", blueprint.title.split(":")[0] ?? blueprint.title);
+  const soul = stat("soul", budgetLabel);
+  const ward = stat("ward", integrityLabel);
+  const wave = stat("wave", "Wave");
+  const waveName = el("span", "secondary-label");
+  wave.wrap.append(waveName);
+  const score = stat("score", "Score");
+  const speed = el("div", "seg", "", { role: "radiogroup", "aria-label": "Speed" });
+  const speedButtons = SPEEDS.map((s) => {
+    const b = el("button", "", s.label, { type: "button", role: "radio", "aria-checked": "false" });
+    b.addEventListener("click", () => h.setSpeed(s.id));
+    speed.append(b);
+    return b;
+  });
+  const mute = el("button", "mute", "sound on", { type: "button", "aria-pressed": "false" });
+  mute.addEventListener("click", () => h.toggleMute());
+  const start = el("button", "start", VOCAB.startWave, { type: "button" });
+  start.addEventListener("click", () => h.startWave());
+  top.append(title, soul.wrap, ward.wrap, wave.wrap, score.wrap, el("span", "spacer"), speed, mute, start);
+
+  /* stage */
+  const stage = el("main", "stage");
+  const canvas = el("canvas");
+  const banner = el("div", "banner");
+  const toast = el("div", "toast", "", { role: "status", "aria-live": "polite" });
+  toast.hidden = true;
+  stage.append(canvas, banner, toast);
+
+  /* rail */
+  const rail = el("aside", "rail");
+  const dockWrap = el("section");
+  dockWrap.append(el("h2", "", "Sanctum Arms"));
+  const dock = el("div", "dock");
+  const cards = blueprint.nodeTypes.map((nt, i) => {
+    const card = el("button", "card", "", { type: "button", "aria-pressed": "false" });
+    const name = el("span", "name");
+    name.append(el("span", "badge", `[${i + 1}]`), document.createTextNode(nt.name));
+    const cost = el("span", "cost num", `${nt.cost}`);
+    card.append(sigil(nt.id), name, cost, el("span", "role", `${nt.damageTag} \u00b7 ${nt.role}`));
+    card.addEventListener("click", () => h.arm(i + 1));
+    dock.append(card);
+    return card;
+  });
+  dockWrap.append(dock);
+
+  const insp = el("section", "inspector");
+  insp.append(el("h2", "", "Inspector"));
+  const hint = el("p", "hint", "Select a tower to inspect it.");
+  const detail = el("div", "detail");
+  detail.hidden = true;
+  const dName = el("b");
+  const dLevel = el("span", "num");
+  const dRow = el("div", "row");
+  dRow.append(dName, dLevel);
+  const dDamage = el("dd", "num");
+  const dKills = el("dd", "num");
+  const dTotal = el("dd", "num");
+  const stats = el("dl", "stats");
+  for (const [label, dd] of [["Damage / shot", dDamage], ["Kills", dKills], ["Total damage", dTotal]] as const) {
+    stats.append(el("dt", "", label), dd);
+  }
+  const targeting = el("div", "seg", "", { role: "group", "aria-label": "Targeting" });
+  const targetButtons = TARGET_MODES.map((m) => {
+    const b = el("button", "", m, { type: "button", "aria-pressed": "false" });
+    b.addEventListener("click", () => h.setTargeting(m));
+    targeting.append(b);
+    return b;
+  });
+  const upgrade = el("button", "upgrade", VOCAB.upgrade, { type: "button" });
+  upgrade.addEventListener("click", () => h.upgrade());
+  const sell = el("button", "sell", VOCAB.dismantle, { type: "button" });
+  sell.addEventListener("click", () => h.sell());
+  const actions = el("div", "actions");
+  actions.append(upgrade, sell);
+  detail.append(dRow, stats, targeting, actions);
+  insp.append(hint, detail);
+
+  const chron = el("section", "chronicle");
+  chron.append(el("h2", "", VOCAB.chronicle));
+  const log = el("ol", "", "", { "aria-live": "off" });
+  chron.append(log);
+  rail.append(dockWrap, insp, chron);
+
+  /* overlay */
+  const overlay = el("div", "overlay", "", { role: "dialog", "aria-modal": "true" });
+  overlay.hidden = true;
+  const sheet = el("div", "sheet");
+  const stamp = el("h2", "stamp");
+  const oScore = el("dd", "num");
+  const oWard = el("dd", "num");
+  const oWaves = el("dd", "num");
+  const oElim = el("dd", "num");
+  const oList = el("dl");
+  for (const [label, dd] of [["Score", oScore], [integrityLabel, oWard], ["Waves cleared", oWaves], ["Undead laid to rest", oElim]] as const) {
+    oList.append(el("dt", "", label), dd);
+  }
+  const replay = el("button", "replay", VOCAB.replay, { type: "button" });
+  replay.addEventListener("click", () => h.retry());
+  sheet.append(stamp, oList, replay);
+  overlay.append(sheet);
+
+  const shell = el("div", "shell");
+  shell.append(top, stage, rail, overlay);
+  root.replaceChildren(shell);
+
+  /* cached updates: the DOM is touched only when a value changes */
+  const cache = new Map<string, string>();
+  const set = (key: string, value: string, apply: (v: string) => void): void => {
+    if (cache.get(key) === value) return;
+    cache.set(key, value);
+    apply(value);
+  };
+
+  function update(view: GameView, inspector: Inspector | null): void {
+    const sim = view.sim;
+    set("soul", String(Math.round(sim.budget)), (v) => (soul.value.textContent = v));
+    set("ward", `${Math.round(sim.integrity)}/${maxIntegrity}`, (v) => (ward.value.textContent = v));
+    set("wardLow", String(sim.integrity <= maxIntegrity * 0.3), (v) => ward.value.classList.toggle("low", v === "true"));
+    const current = sim.phase === "victory" ? totalWaves : Math.min(sim.currentWaveIndex + 1, totalWaves);
+    set("wave", `${current}/${totalWaves}`, (v) => (wave.value.textContent = v));
+    const nextTitle = blueprint.waves[Math.min(current, totalWaves) - 1]?.title ?? "";
+    set("waveName", nextTitle, (v) => (waveName.textContent = v));
+    set("score", String(Math.round(sim.score)), (v) => (score.value.textContent = v));
+
+    speedButtons.forEach((b, i) => {
+      const id = SPEEDS[i]?.id ?? "1x";
+      set(`speed${i}`, String(view.speed === id), (v) => b.setAttribute("aria-checked", v));
+    });
+    const canStart = sim.phase === "idle" || sim.phase === "wave_clear";
+    set("start", String(canStart), (v) => (start.disabled = v !== "true"));
+
+    const showBanner = sim.phase === "running" && sim.waveElapsedMs < 2400;
+    set("banner", showBanner ? `Wave ${current} \u00b7 ${nextTitle}` : "", (v) => {
+      banner.textContent = v;
+      banner.classList.toggle("show", v !== "");
+    });
+    const toastText = view.toast && view.effectsClockMs < view.toast.untilMs ? view.toast.text : "";
+    set("toast", toastText, (v) => {
+      toast.textContent = v;
+      toast.hidden = v === "";
+    });
+
+    blueprint.nodeTypes.forEach((nt, i) => {
+      const card = cards[i];
+      if (!card) return;
+      set(`armed${i}`, String(view.buildId === nt.id), (v) => card.setAttribute("aria-pressed", v));
+      set(`poor${i}`, String(sim.budget < nt.cost), (v) => card.classList.toggle("poor", v === "true"));
+    });
+
+    updateInspector(view, inspector);
+    updateLog(view);
+
+    const over = sim.phase === "victory" || sim.phase === "defeat";
+    set("overlay", over ? sim.phase : "", (v) => {
+      overlay.hidden = v === "";
+      overlay.classList.toggle("victory", v === "victory");
+      overlay.classList.toggle("defeat", v === "defeat");
+      stamp.textContent = v === "victory" ? VOCAB.victory : v === "defeat" ? VOCAB.defeat : "";
+      if (v !== "") replay.focus();
+    });
+    if (over) {
+      set("oScore", String(Math.round(sim.score)), (v) => (oScore.textContent = v));
+      set("oWard", `${Math.round(sim.integrity)}/${maxIntegrity}`, (v) => (oWard.textContent = v));
+      set("oWaves", `${view.wavesCleared}/${totalWaves}`, (v) => (oWaves.textContent = v));
+      set("oElim", String(view.eliminated), (v) => (oElim.textContent = v));
+    }
+  }
+
+  function updateInspector(view: GameView, i: Inspector | null): void {
+    set("inspOn", String(i !== null), (v) => {
+      hint.hidden = v === "true";
+      detail.hidden = v !== "true";
+    });
+    if (!i) return;
+    set("dName", i.name, (v) => (dName.textContent = v));
+    set("dLevel", `Lv ${i.node.level}/${i.blueprint.maxLevel}`, (v) => (dLevel.textContent = v));
+    set("dDamage", i.damage.toFixed(1), (v) => (dDamage.textContent = v));
+    set("dKills", String(i.node.kills), (v) => (dKills.textContent = v));
+    set("dTotal", String(Math.round(i.node.totalDamageDealt)), (v) => (dTotal.textContent = v));
+    targetButtons.forEach((b, k) => {
+      set(`mode${k}`, String(i.node.targetingMode === TARGET_MODES[k]), (v) => b.setAttribute("aria-pressed", v));
+    });
+    const upLabel = i.upgradeCost === null ? VOCAB.maxLevel : `${VOCAB.upgrade} ${i.upgradeCost}`;
+    set("upLabel", upLabel, (v) => (upgrade.textContent = v));
+    const cannot = i.upgradeCost === null || view.sim.budget < i.upgradeCost;
+    set("upOff", String(cannot), (v) => (upgrade.disabled = v === "true"));
+    set("sellLabel", `${VOCAB.dismantle} +${Math.round(i.refund)}`, (v) => (sell.textContent = v));
+  }
+
+  function updateLog(view: GameView): void {
+    const first = view.feed[0]?.seq ?? 0;
+    const last = view.feed[view.feed.length - 1]?.seq ?? 0;
+    set("log", `${first}:${last}:${view.feed.length}`, () => {
+      log.replaceChildren(
+        ...view.feed.map((line) => el("li", line.kind === "info" ? "" : line.kind, line.text))
+      );
+      log.scrollTop = log.scrollHeight;
+    });
+  }
+
+  function setMuted(muted: boolean): void {
+    mute.textContent = muted ? "muted" : "sound on";
+    mute.setAttribute("aria-pressed", String(muted));
+  }
+
+  return { canvas, stage, update, setMuted };
+}
