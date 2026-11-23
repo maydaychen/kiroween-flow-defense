@@ -8,45 +8,45 @@ All code is TypeScript (strict, `noUncheckedIndexedAccess`). Constraints for eve
 
 ## Tasks
 
-- [ ] 1. Batch 1: Kernel domain relaxation, Blueprint smoke tests, preview scripts, test wiring
-  - [ ] 1.1 Relax the Kernel domain typing
+- [x] 1. Batch 1: Kernel domain relaxation, Blueprint smoke tests, preview scripts, test wiring
+  - [x] 1.1 Relax the Kernel domain typing
     - In `packages/flow-defense-core/src/types.ts`, change `WorldBlueprint.domain` to `string` and replace the "cloud defense node" comment with neutral wording
     - Confirm `src/index.ts` exports `createSimulation`, `applyCommand`, `stepSimulation`, `validateBlueprint`, `getUpgradeCost`, `getNodeDamage`, `getSellRefund`, `expandOrthogonalRoute`, and `sampleRoutePosition` (add any missing export; no signature changes)
     - Confirm no DOM, Canvas, WebAudio, or domain words remain in `src/` and every file is at most 250 lines
     - _Requirements: 10.1, 10.2, 10.3, 10.4_
 
-  - [ ]* 1.2 Write the Kernel purity example test
+  - [x]* 1.2 Write the Kernel purity example test
     - Create `tests/apps/kernel-purity.test.ts`: scan `packages/flow-defense-core/src/*.ts` for line count, forbidden words, and `domain: string`
     - _Requirements: 10.2, 10.3, 10.4_
 
-  - [ ] 1.3 Add root Vitest config and `test:apps`
+  - [x] 1.3 Add root Vitest config and `test:apps`
     - Create root `vitest.config.ts` with `include: ["tests/apps/**/*.test.ts"]` and an alias from `@kiroween/flow-defense-core` to `packages/flow-defense-core/src/index.ts`
     - Add `"test:apps": "vitest run --config vitest.config.ts"` and set `"test": "pnpm test:core && pnpm test:apps && pnpm test:power"` (keeps `test:power` and its `power/scripts/self-test.mjs` in the gate)
     - _Requirements: 11.1, 12.1_
 
-  - [ ] 1.4 Add preview scripts
+  - [x] 1.4 Add preview scripts
     - Add `"preview": "vite preview --port 4173 --strictPort"` to `apps/crypt-warden/package.json` and the same with port `4174` to `apps/ddos-bastion/package.json`
     - Add root `preview:crypt` and `preview:bastion`: guard on `dist/index.html` (exit non-zero with a "build first" message, never create `dist/`), then build the Kernel, then run the matching app `preview`
     - _Requirements: 12.3, 12.4_
 
-  - [ ] 1.5 Write deterministic victory and defeat smoke tests for both Blueprints
+  - [x] 1.5 Write deterministic victory and defeat smoke tests for both Blueprints
     - Create `tests/tsconfig.json` (strict, DOM lib, `paths` to the Kernel source) and add `tsc -p tests/tsconfig.json --noEmit` to root `typecheck`
     - Create `tests/apps/apps.ts` (both Blueprint paths, read with `readFileSync` from `apps/crypt-warden/src/blueprint.json` and `apps/ddos-bastion/src/blueprint.json`) and `tests/apps/scripts.ts` (victory and defeat scripts, fixed `dtMs` of 50, rejection helper that throws `command #<index> <type> rejected: <reason>`)
     - Create `tests/apps/smoke.test.ts` with `describe.each` over both apps: victory (accepted `PLACE_NODE` and at least one `UPGRADE_NODE`, one `START_WAVE` per wave for 5 waves, `victory` with `integrity > 0` within 600,000 ms), defeat (no placements, `defeat` with `integrity` 0 within 600,000 ms), rejection failure message, replay-determinism example, and per-step `budget`/`integrity`/`score` bounds
     - Add a route-end example computed from `createSimulation(blueprint).expandedRoutes` (last cell of each route, deduplicated): Crypt `[(13,2)]`, Bastion `[(13,2),(13,6)]`
     - _Requirements: 11.2, 11.3, 11.4, 11.8, 11.9_
 
-  - [ ] 1.6 Tune a Blueprint only if its victory script fails
+  - [x] 1.6 Tune a Blueprint only if its victory script fails
     - Use `validate_world_blueprint` and `analyze_wave_balance`; keep 14x9, 4 node types, 4 threat types, 5 waves, and do not rename any node, threat, or resource label
     - Run `pnpm validate:blueprints`; if a Blueprint changed, note each wave `pressureRatio` (2 decimals), the warning count, and a reason per warning for Task 4.4. If no tuning is needed, make no change
     - _Requirements: 10.5, 10.6, 9.2_
 
-  - [ ]* 1.7 Write property test for deterministic, bounded runs
+  - [x]* 1.7 Write property test for deterministic, bounded runs
     - **Property 1: Deterministic, bounded runs**
     - Add to `tests/apps/smoke.test.ts` with arbitrary command (including invalid arguments) and `dtMs` generators, 1 to 200 steps
     - **Validates: Requirements 11.5**
 
-  - [ ] 1.8 Checkpoint - Batch 1 green
+  - [x] 1.8 Checkpoint - Batch 1 green
     - Run `pnpm test:core`, `pnpm test:apps`, `pnpm test:power`, `pnpm typecheck`, and `pnpm validate:blueprints`. Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 2. Batch 2: Playable Crypt Warden (`apps/crypt-warden/src/`)

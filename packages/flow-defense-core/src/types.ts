@@ -12,7 +12,7 @@ export interface GridMap {
   blockedCells?: GridPoint[];
 }
 
-/** Static blueprint specification for a defensive structure or cloud defense node. */
+/** Static blueprint specification for a defensive structure. */
 export interface NodeBlueprint {
   id: string;
   name: string;
@@ -64,7 +64,7 @@ export interface WaveBlueprint {
 export interface WorldBlueprint {
   id: string;
   title: string;
-  domain: "gothic-td" | "cloud-sre" | string;
+  domain: string;
   resources: {
     budgetLabel: string;
     integrityLabel: string;

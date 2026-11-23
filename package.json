@@ -6,13 +6,16 @@
   "packageManager": "pnpm@10.34.4",
   "scripts": {
     "build": "pnpm -r build",
-    "typecheck": "pnpm --filter @kiroween/flow-defense-core build && pnpm -r typecheck",
+    "typecheck": "pnpm --filter @kiroween/flow-defense-core build && pnpm -r typecheck && tsc -p tests/tsconfig.json --noEmit",
     "test:core": "pnpm --filter @kiroween/flow-defense-core test:run",
+    "test:apps": "vitest run --config vitest.config.ts",
     "test:power": "node power/scripts/self-test.mjs",
-    "test": "pnpm test:core && pnpm test:power",
+    "test": "pnpm test:core && pnpm test:apps && pnpm test:power",
     "validate:blueprints": "node power/scripts/validate-blueprint.mjs apps/crypt-warden/src/blueprint.json apps/ddos-bastion/src/blueprint.json",
     "dev:crypt": "pnpm --filter @kiroween/flow-defense-core build && pnpm --filter @kiroween/crypt-warden dev",
     "dev:bastion": "pnpm --filter @kiroween/flow-defense-core build && pnpm --filter @kiroween/ddos-bastion dev",
+    "preview:crypt": "test -f apps/crypt-warden/dist/index.html || { echo 'Build first: run pnpm build (apps/crypt-warden/dist/index.html is missing)' >&2; exit 1; } && pnpm --filter @kiroween/flow-defense-core build && pnpm --filter @kiroween/crypt-warden preview",
+    "preview:bastion": "test -f apps/ddos-bastion/dist/index.html || { echo 'Build first: run pnpm build (apps/ddos-bastion/dist/index.html is missing)' >&2; exit 1; } && pnpm --filter @kiroween/flow-defense-core build && pnpm --filter @kiroween/ddos-bastion preview",
     "check": "pnpm typecheck && pnpm test && pnpm validate:blueprints && pnpm build"
   },
   "devDependencies": {
