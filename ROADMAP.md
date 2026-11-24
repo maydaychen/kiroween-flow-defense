@@ -12,6 +12,11 @@
 
 ## 最近完成
 
+- `2026-11-24 22:00` 完成双端程序化 WebAudio DSP 音效全面升级与微弱环境氛围底噪（涉及 [apps/crypt-warden](apps/crypt-warden/src/audio.ts) 与 [apps/ddos-bastion](apps/ddos-bastion/src/audio.ts) 的 `src/{audio-voices.ts,audio.ts,main.ts}`，仍为零音频文件、纯运行时合成）：
+  - **音色库与混音引擎拆分**：`audio-voices.ts`（Crypt 387 行 / Bastion 388 行）承载全部音色，`audio.ts`（均 490 行）负责 WebAudio 混音；运行时生成白噪声、Kellet 粉噪声（余弦循环交叉淡化）与立体声阻尼混响脉冲响应（`ConvolverNode`：Crypt 为 `0.95s` 石厅、Bastion 为 `0.28s` 紧凑 NOC 机房）；总线为 `dry -> lowshelf -> highshelf -> DynamicsCompressorNode -> master`，并按网格列做立体声声像（`cellToPan` 限幅于 `[-0.65, 0.65]`）；
+  - **多层音色替换单振荡器蜂鸣**：4 类防御塔（`lantern` / `frost_obelisk`（含寒霜碎裂声）/ `silver_ballista` / `alchemical_mortar`）与 4 类 NOC 组件（`edge_cdn` / `waf_engine` / `rate_limiter` / `elastic_pool`）均改为 FM、滤波音调与滤波噪声叠层；`wave_cleared` 为青铜教堂钟声，`threat_leaked` 为低沉战号 / 双音遥测警报；新增 6 个生命周期提示音（`wave_started`、`node_upgraded`、`node_sold`、限频五声音阶 `threat_eliminated`、`victory`、`defeat`）；
+  - **环境氛围底噪**：与静音开关联动，Crypt 为墓园风声叠加 `73.4` / `110 Hz` 纯五度低鸣，Bastion 为冷通道气流叠加 `100` / `150 Hz` LFO 机架嗡鸣，且不占用玩法 `voiceCap`；
+  - **状态与时序细节**：新增 `audio.resetRun()`（接入双端 `retry()`）、同帧 `node_sold` 保留声像、`node_upgraded` 排在 `node_placed` 之后、按帧等待缩短批量部署错峰（`< 100 ms`）；扩展 `tests/apps/enhancements.test.ts`（499 行 `<= 500`，不使用伪造 `AudioContext`）并更新 `docs/MANUAL_QA.md`。
 - `2026-11-24 21:20` 为双世界战场补充 6 张精绘场景贴图并由 `kiro-cli`（Sonnet 5.5）实现独立场景渲染模块（全套游戏与场景素材增至 **28 张**）：
   - **素材补全**：新增墓园暗夜苔藓泥土 `tile-ground.png`、哥特石板路径 `tile-path.png` 与透明通道墓园出怪门 `prop-spawn-gate.png`；新增机房防静电金属地板 `tile-rack-floor.png`、透明光纤入口 `prop-ingress-port.png` 与低矮八角交换地垫 `prop-junction-hub.png`（均 `256x256` PNG，压暗留白确保前景单位高对比）；
   - **场景模块（`scenery.ts` 等）**：[apps/crypt-warden](apps/crypt-warden/src/scenery.ts) 实现离屏静态草地拼砖、冷月光晕、熟铁围栏与四角摇曳提灯、按实际连续路径边识别的石板路缘、路径前端符文、出怪传送门及 14 粒黄昏萤火虫；[apps/ddos-bastion](apps/ddos-bastion/src/scenery.ts) 实现离屏机房拼砖、微弱 PCB 纹理、内嵌角落青色角标与指示灯、自适应奇偶行号（含超 26 行 `AA` 等）、双层铠装光纤管道、流量驱动的 `IN-*` 入口脉冲与交叉汇聚点 `prop-junction-hub`（封包虚线绘制于顶层）；
@@ -40,6 +45,10 @@
 
 ## 最近验证
 
+- `2026-11-24 22:00` 音效 DSP 升级全量门禁、Codex 两轮复审与真机浏览器运行时联调通过：
+  - **Codex 两轮交叉审查收敛至 `0 P0 / 0 P1`**：第 1 轮（0 P0 / 0 P1 / 0 P2 / 4 P3）经 `kiro-cli` 修复（`resetRun()` 取消残留延迟音、先处理 `node_sold` 再清位置缓存、同帧升级延后于部署、按帧等待缩短批量部署错峰预算）；第 2 轮复审维持 **0 P0 / 0 P1**，按两轮止损保留 1 项次要 `P2` 与 2 项 `P3`（`resetRun()` 未冲刷共享 `ConvolverNode` 混响尾音、上下文非 `running` 时静音走 `25 ms` 渐变及 `eliminatedStep` 未归零）待听感复核后裁决；
+  - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：4 套 TypeScript 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 94 用例，含 `cellToPan`、Spec 时长/频段参数范围与无 `AudioContext` 静默回退测试）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 构建全过；`packages/flow-defense-core/` 与双端 `game.ts` 保持 0 改动；
+  - **真机浏览器运行时联调通过**（`http://localhost:4175/`，`1280x720`）：双端完成解锁、建塔/部署、`Boss Wave 5 Demo` 2x 激战与胜负重开、`sound on <-> muted` 切换与 `Blueprint` 热重载，0 控制台/页面报错、0 失败请求、**0 音频文件网络请求**（Crypt `33/33`、Bastion `25/25` 本地资源 HTTP `200`）；已关闭临时预览服务并确认无残留监听，物理扬声器实际听感需人工按 `docs/MANUAL_QA.md` 试听验收。
 - `2026-11-24 21:20` 场景升级全量门禁、Codex 两轮复审与真机视觉验收通过：
   - **Codex 两轮交叉审查**：第 1 轮（3 P2 / 4 P3）由 `kiro-cli` 全数修复（连续边路缘、封包置顶、离屏地面缓存、门前符文、角灯内移、超 26 行编码与流量驱动光效）；第 2 轮复审确认上述 7 项全部解决并维持 **0 P0 / 0 P1**（触发 2 轮止损，保留 2 项次要 `P2` 与 4 项 `P3`：正常入站洋红脉冲色调、64x64 地图静态路面与几何缓存、场景氛围微粒同步 `animClockMs` 及 5 路合并长徽标限宽）；
   - **`pnpm check && pnpm build:site`**：退出码 `0`，4 套 TypeScript 检查 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 82 用例）、`pnpm test:power` 与 `pnpm validate:blueprints` 全过；双端 `.ts` 文件均 `<= 486` 行（`packages/flow-defense-core/` 与 `apps/*/src/game.ts` 0 改动）；

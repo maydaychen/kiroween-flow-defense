@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { applyCommand, createSimulation, stepSimulation, validateBlueprint, type PlacedNode, type WorldBlueprint } from "@kiroween/flow-defense-core";
+import { applyCommand, createSimulation, stepSimulation, validateBlueprint, type PlacedNode, type SimulationEvent, type WorldBlueprint } from "@kiroween/flow-defense-core";
 import {
   BOSS_DEMO_PLACEMENTS as CRYPT_PLACEMENTS,
   buildBossDemoBlueprint as buildCryptBoss,
@@ -12,6 +12,8 @@ import {
   buildBossDemoBlueprint as buildBastionBoss,
   validateBlueprintJson as validateBastionJson
 } from "../../apps/ddos-bastion/src/studio";
+import { BASTION_AUDIO, cellToPan as bastionPan, createAudio as createBastionAudio, type Synth } from "../../apps/ddos-bastion/src/audio";
+import { CRYPT_AUDIO, cellToPan as cryptPan, createAudio as createCryptAudio } from "../../apps/crypt-warden/src/audio";
 import { createGame as createBastionGame } from "../../apps/ddos-bastion/src/game";
 import { buildPostmortem, escapeMdCell, formatDuration, formatPostmortemMarkdown } from "../../apps/ddos-bastion/src/postmortem";
 
@@ -320,5 +322,178 @@ describe("DDoS Bastion 3 AM SRE Postmortem", () => {
     expect(summary.headline).toBe("PagerDuty Sev-1 Escalation -- Origin SLA Exhausted.");
     expect(summary.mvpAppliance).toBe("None deployed");
     expect(summary.durationLabel).toBe("0:18");
+  });
+});
+
+/** One recorded voice layer: what the palette asked the engine to synthesize. */
+interface Layer {
+  kind: "tone" | "fm" | "noise";
+  freq: number;
+  wave: string;
+  gain: number;
+  send: number;
+  /** Start offset plus duration plus the 25 ms release tail. */
+  endMs: number;
+}
+
+function record(play: (s: Synth) => void): Layer[] {
+  const out: Layer[] = [];
+  const push = (kind: Layer["kind"], freq: number, wave: string, gain: number, send: number | undefined, durMs: number, delayMs: number | undefined): void => {
+    out.push({ kind, freq, wave, gain, send: send ?? 0, endMs: (delayMs ?? 0) + durMs + 25 });
+  };
+  play({
+    tone: (o) => push("tone", o.f0, o.type, o.gain, o.reverbSend, o.durMs, o.delayMs),
+    fm: (o) => push("fm", o.carrierF0, o.carrierType ?? "sine", o.gain, o.reverbSend, o.durMs, o.delayMs),
+    noise: (o) => push("noise", o.f0, o.color, o.gain, o.reverbSend, o.durMs, o.delayMs)
+  });
+  return out;
+}
+
+const spanMs = (layers: Layer[]): number => Math.max(...layers.map((l) => l.endMs));
+const FIRED_IDS = { crypt: ["lantern", "frost_obelisk", "silver_ballista", "alchemical_mortar", "unknown_tower"], bastion: Object.keys(BASTION_AUDIO.fired) };
+
+describe("cellToPan stereo mapping", () => {
+  const PANS = [
+    { name: "crypt-warden", pan: cryptPan },
+    { name: "ddos-bastion", pan: bastionPan }
+  ];
+
+  it.each(PANS)("$name stays inside [-0.65, 0.65] and rises left to right", ({ pan }) => {
+    const samples = Array.from({ length: 30 }, (_, i) => pan(i - 8, 14));
+    for (const v of samples) expect(Math.abs(v)).toBeLessThanOrEqual(0.65);
+    expect(pan(0, 14)).toBeLessThan(pan(6, 14));
+    expect(pan(6, 14)).toBeLessThan(pan(13, 14));
+    expect(pan(0, 14)).toBeLessThan(0);
+    expect(pan(13, 14)).toBeGreaterThan(0);
+    expect(pan(-100, 14)).toBeCloseTo(-0.65, 10);
+    expect(pan(100, 14)).toBeCloseTo(0.65, 10);
+  });
+
+  it.each(PANS)("$name falls back to center for invalid input", ({ pan }) => {
+    expect(pan(Number.NaN, 14)).toBe(0);
+    expect(pan(Number.POSITIVE_INFINITY, 14)).toBe(0);
+    expect(pan(3, Number.NaN)).toBe(0);
+    expect(pan(3, Number.POSITIVE_INFINITY)).toBe(0);
+    expect(pan(3, 1)).toBe(0);
+    expect(pan(3, 0)).toBe(0);
+    expect(pan(3, -5)).toBe(0);
+  });
+});
+
+describe("Audio palettes follow the spec ranges", () => {
+  const everyVoice = (): Array<[string, Layer[]]> => {
+    const rows: Array<[string, Layer[]]> = [];
+    for (const [app, p] of [["crypt", CRYPT_AUDIO], ["bastion", BASTION_AUDIO]] as const) {
+      for (const k of ["placed", "leaked", "cleared", "waveStarted", "upgraded", "sold", "victory", "defeat"] as const) rows.push([`${app}.${k}`, record(p[k])]);
+      for (let step = 0; step < 6; step += 1) rows.push([`${app}.eliminated#${step}`, record((s) => p.eliminated(s, step))]);
+    }
+    for (const id of FIRED_IDS.crypt) for (const chill of [false, true]) rows.push([`crypt.fired.${id}.${chill}`, record((s) => CRYPT_AUDIO.fired(s, id, chill))]);
+    for (const id of FIRED_IDS.bastion) rows.push([`bastion.fired.${id}`, record(BASTION_AUDIO.fired[id]!)]);
+    return rows;
+  };
+
+  it("every layer has finite audible parameters", () => {
+    for (const [name, layers] of everyVoice()) {
+      expect(layers.length, name).toBeGreaterThan(0);
+      for (const l of layers) {
+        expect(Number.isFinite(l.freq) && l.freq >= 20, `${name} freq`).toBe(true);
+        expect(l.gain, `${name} gain`).toBeGreaterThan(0);
+        expect(l.gain, `${name} gain`).toBeLessThanOrEqual(1);
+        expect(l.send, `${name} send`).toBeGreaterThanOrEqual(0);
+        expect(l.send, `${name} send`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it("crypt cues match Requirement 8.14", () => {
+    const placed = record(CRYPT_AUDIO.placed);
+    expect(spanMs(placed) >= 100 && spanMs(placed) <= 300).toBe(true);
+    for (const l of placed.filter((x) => x.kind !== "noise")) expect(l.freq).toBeLessThanOrEqual(150);
+    const leaked = spanMs(record(CRYPT_AUDIO.leaked));
+    const cleared = spanMs(record(CRYPT_AUDIO.cleared));
+    expect(leaked >= 300 && leaked <= 1000).toBe(true);
+    expect(cleared >= 300 && cleared <= 1500).toBe(true);
+    const lead = FIRED_IDS.crypt.map((id) => record((s) => CRYPT_AUDIO.fired(s, id, false))[0]!);
+    const keys = new Set(lead.map((l) => `${l.wave}:${Math.round(l.freq)}`));
+    expect(keys.size).toBe(lead.length);
+    const calm = record((s) => CRYPT_AUDIO.fired(s, "frost_obelisk", false)).length;
+    expect(record((s) => CRYPT_AUDIO.fired(s, "frost_obelisk", true)).length).toBeGreaterThan(calm);
+  });
+
+  it("bastion cues match Requirement 9.16", () => {
+    const within = (layers: Layer[], lo: number, hi: number): void => {
+      expect(spanMs(layers) >= lo && spanMs(layers) <= hi, `${spanMs(layers)} ms`).toBe(true);
+    };
+    within(record(BASTION_AUDIO.placed), 20, 80);
+    within(record(BASTION_AUDIO.fired.edge_cdn!), 80, 250);
+    within(record(BASTION_AUDIO.fired.waf_engine!), 30, 120);
+    within(record(BASTION_AUDIO.fired.rate_limiter!), 100, 400);
+    within(record(BASTION_AUDIO.fired.elastic_pool!), 100, 400);
+    within(record(BASTION_AUDIO.leaked), 400, 1200);
+    within(record(BASTION_AUDIO.cleared), 100, 600);
+    const pool = record(BASTION_AUDIO.fired.elastic_pool!);
+    expect(pool.every((l) => l.wave === "sawtooth")).toBe(true);
+    for (const id of ["edge_cdn", "waf_engine", "rate_limiter"]) {
+      expect(record(BASTION_AUDIO.fired[id]!).some((l) => l.wave === "sawtooth"), id).toBe(false);
+    }
+    expect(Object.hasOwn(BASTION_AUDIO.fired, "toString")).toBe(false);
+  });
+});
+
+describe("createAudio without a browser AudioContext", () => {
+  const events: SimulationEvent[] = [
+    { type: "wave_started", waveNumber: 1, title: "Wave" },
+    { type: "node_placed", nodeId: "n1", blueprintId: "edge_cdn", x: 3, y: 2, cost: 5 },
+    { type: "node_upgraded", nodeId: "n1", level: 2, cost: 3 },
+    { type: "node_fired", nodeId: "n1", targetId: "t1", targetX: 5.5, targetY: 2.5, damage: 1, damageTag: "x" },
+    { type: "node_fired", nodeId: "ghost", targetId: "t1", targetX: Number.NaN, targetY: 0, damage: 1, damageTag: "x" },
+    { type: "threat_spawned", threatId: "t1", blueprintId: "x", routeIndex: 0 },
+    { type: "threat_eliminated", threatId: "t1", blueprintId: "x", reward: 3, byNodeId: "n1" },
+    { type: "threat_leaked", threatId: "t2", blueprintId: "x", integrityLoss: 1 },
+    { type: "wave_cleared", waveNumber: 1, bonus: 10 },
+    { type: "node_sold", nodeId: "n1", refund: 4 },
+    { type: "victory", totalWaves: 5 },
+    { type: "defeat", waveNumber: 2 }
+  ];
+  const names = new Map([
+    ["n1", { blueprintId: "edge_cdn", name: "Edge" }],
+    ["ghost", { blueprintId: "no_such_device", name: "Ghost" }]
+  ]);
+
+  it.each([
+    { name: "crypt-warden", make: () => createCryptAudio(CRYPT_AUDIO, loadJson("apps/crypt-warden/src/blueprint.json")) },
+    { name: "crypt-warden without blueprint", make: () => createCryptAudio(CRYPT_AUDIO) },
+    { name: "ddos-bastion", make: () => createBastionAudio(BASTION_AUDIO, loadJson("apps/ddos-bastion/src/blueprint.json")) },
+    { name: "ddos-bastion without blueprint", make: () => createBastionAudio(BASTION_AUDIO) }
+  ])("$name stays a silent no-op through the whole lifecycle", ({ make }) => {
+    expect((globalThis as { AudioContext?: unknown }).AudioContext).toBeUndefined();
+    const audio = make();
+    expect(() => {
+      audio.unlock();
+      audio.beginFrame();
+      audio.handle(events, names);
+      audio.handle(events, names, [{ id: "n1", x: 3 }]);
+      audio.handle([], names, []);
+      audio.resetRun();
+      audio.setMuted(true);
+      audio.handle(events, names, []);
+      audio.setMuted(false);
+      audio.unlock();
+      audio.close();
+      audio.unlock();
+      audio.handle(events, names);
+      audio.resetRun();
+      audio.close();
+    }).not.toThrow();
+    expect(audio.muted).toBe(true);
+  });
+
+  it("tracks the muted flag even when no context exists", () => {
+    const audio = createBastionAudio(BASTION_AUDIO);
+    expect(audio.muted).toBe(false);
+    audio.setMuted(true);
+    expect(audio.muted).toBe(true);
+    audio.setMuted(false);
+    expect(audio.muted).toBe(false);
   });
 });

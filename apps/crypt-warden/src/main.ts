@@ -78,6 +78,7 @@ function boot(): void {
       sell: () => game.sellSelected(),
       retry: () => {
         s.renderer.reset();
+        audio.resetRun();
         hud.resetRun();
         game.retry();
         if (opts?.bossDemo) {
@@ -176,7 +177,7 @@ function boot(): void {
       if (!studio.isOpen()) session.game.tick(delta);
       const events = session.game.drainEvents();
       session.audio.beginFrame();
-      session.audio.handle(events, session.game.view.nodeNames);
+      session.audio.handle(events, session.game.view.nodeNames, session.game.view.sim.nodes);
       session.renderer.observe(events, session.game.view, ts);
       session.renderer.render(session.game.view, ts);
       session.hud.update(session.game.view, session.game.inspect());

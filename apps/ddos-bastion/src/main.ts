@@ -61,7 +61,7 @@ function boot(): void {
     session?.audio.close();
 
     const game = createGame(blueprint);
-    const audio = createAudio(BASTION_AUDIO);
+    const audio = createAudio(BASTION_AUDIO, blueprint);
     if (wasMuted) audio.setMuted(true);
 
     const hud = createHud(root!, blueprint, {
@@ -78,6 +78,7 @@ function boot(): void {
       sell: () => game.sellSelected(),
       retry: () => {
         s.renderer.reset();
+        audio.resetRun();
         hud.resetRun();
         game.retry();
         if (opts?.bossDemo) {
@@ -177,7 +178,7 @@ function boot(): void {
       const events = session.game.drainEvents();
       session.audio.beginFrame();
       // Every drained event reaches the sound engine once, so wave_cleared plays its cue.
-      session.audio.handle(events, session.game.view.nodeNames);
+      session.audio.handle(events, session.game.view.nodeNames, session.game.view.sim.nodes);
       session.renderer.observe(events, session.game.view, ts);
       session.renderer.render(session.game.view, ts);
       session.hud.update(session.game.view, session.game.inspect());
