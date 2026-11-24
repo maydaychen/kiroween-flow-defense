@@ -23,6 +23,8 @@ export interface AudioEngine {
     names: ReadonlyMap<string, { blueprintId: string; name: string }>
   ): void;
   setMuted(muted: boolean): void;
+  /** Mutes and releases the AudioContext. The engine stays silent afterwards. */
+  close(): void;
   readonly muted: boolean;
 }
 
@@ -77,10 +79,12 @@ export function createAudio(profile: AudioProfile, blueprint: WorldBlueprint): A
   let noiseBuffer: AudioBuffer | null = null;
   let failed = false;
   let muted = false;
+  let closed = false;
   let active = 0;
   let firedThisFrame = 0;
 
   function unlock(): void {
+    if (closed) return;
     try {
       if (!ctx && !failed) {
         const Ctor = audioCtor();
@@ -201,6 +205,23 @@ export function createAudio(profile: AudioProfile, blueprint: WorldBlueprint): A
     master.gain.setValueAtTime(muted ? 0 : MASTER_LEVEL, now);
   }
 
+  function close(): void {
+    muted = true;
+    closed = true;
+    if (ctx && master) {
+      try {
+        master.gain.cancelScheduledValues(ctx.currentTime);
+        master.gain.setValueAtTime(0, ctx.currentTime);
+      } catch {
+        // The context may already be closing.
+      }
+    }
+    void ctx?.close().catch(() => undefined);
+    ctx = null;
+    master = null;
+    noiseBuffer = null;
+  }
+
   return {
     unlock,
     beginFrame(): void {
@@ -208,6 +229,7 @@ export function createAudio(profile: AudioProfile, blueprint: WorldBlueprint): A
     },
     handle,
     setMuted,
+    close,
     get muted(): boolean {
       return muted;
     }

@@ -3,7 +3,7 @@ import { validateBlueprint, type WorldBlueprint } from "@kiroween/flow-defense-c
 import "./styles.css";
 import rawBlueprint from "./blueprint.json";
 import { CRYPT_AUDIO, createAudio, type AudioEngine } from "./audio";
-import { createGame, pointerToCell } from "./game";
+import { createGame, pointerToCell, type Game } from "./game";
 import { createHud, showBlueprintErrors, type Hud } from "./hud";
 import { createRenderer, type Renderer } from "./renderer";
 import { BOSS_DEMO_PLACEMENTS, createBlueprintStudio } from "./studio";
@@ -22,6 +22,17 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (target as HTMLElement).isContentEditable;
 }
 
+/** Places the Boss Demo preset defenses on a fresh simulation. */
+function deployBossDemo(game: Game): void {
+  for (const p of BOSS_DEMO_PLACEMENTS) {
+    game.dispatch({ type: "PLACE_NODE", blueprintId: p.blueprintId, x: p.x, y: p.y });
+    if (p.upgrade) {
+      const placed = game.view.sim.nodes.find((n) => n.x === p.x && n.y === p.y);
+      if (placed) game.dispatch({ type: "UPGRADE_NODE", nodeId: placed.id });
+    }
+  }
+}
+
 function boot(): void {
   const root = document.getElementById("app");
   if (!root) return;
@@ -35,11 +46,11 @@ function boot(): void {
 
   let session: Session | null = null;
   const studio = createBlueprintStudio(defaultBlueprint, {
-    onApply: (bp) => mountWorld(bp),
-    onBossDemo: (bp) => mountWorld(bp, { bossDemo: true })
+    onApply: (bp) => mountWorld(bp, { unlockAudio: true }),
+    onBossDemo: (bp) => mountWorld(bp, { bossDemo: true, unlockAudio: true })
   });
 
-  function mountWorld(blueprint: WorldBlueprint, opts?: { bossDemo?: boolean }): void {
+  function mountWorld(blueprint: WorldBlueprint, opts?: { bossDemo?: boolean; unlockAudio?: boolean }): void {
     const check = validateBlueprint(blueprint);
     if (!check.valid) {
       showBlueprintErrors(root!, check.issues);
@@ -47,7 +58,7 @@ function boot(): void {
     }
 
     const wasMuted = session?.audio.muted ?? false;
-    session?.audio.setMuted(true);
+    session?.audio.close();
 
     const game = createGame(blueprint);
     const audio = createAudio(CRYPT_AUDIO, blueprint);
@@ -68,6 +79,10 @@ function boot(): void {
       retry: () => {
         s.renderer.reset();
         game.retry();
+        if (opts?.bossDemo) {
+          deployBossDemo(game);
+          game.startWave();
+        }
       }
     });
     if (wasMuted) hud.setMuted(true);
@@ -76,14 +91,10 @@ function boot(): void {
     const s: Session = { game, audio, hud, renderer, leftDown: false };
     session = s;
 
+    // Studio buttons are click handlers, so unlocking here lets the demo play sound immediately.
+    if (opts?.unlockAudio && !wasMuted) audio.unlock();
     if (opts?.bossDemo) {
-      for (const p of BOSS_DEMO_PLACEMENTS) {
-        game.dispatch({ type: "PLACE_NODE", blueprintId: p.blueprintId, x: p.x, y: p.y });
-        if (p.upgrade) {
-          const placed = game.view.sim.nodes.find((n) => n.x === p.x && n.y === p.y);
-          if (placed) game.dispatch({ type: "UPGRADE_NODE", nodeId: placed.id });
-        }
-      }
+      deployBossDemo(game);
       game.startWave();
     }
 
@@ -160,7 +171,8 @@ function boot(): void {
     const delta = last < 0 ? 0 : ts - last;
     last = ts;
     if (session) {
-      session.game.tick(delta);
+      // The Blueprint Lab modal pauses time without touching view.speed.
+      if (!studio.isOpen()) session.game.tick(delta);
       const events = session.game.drainEvents();
       session.audio.beginFrame();
       session.audio.handle(events, session.game.view.nodeNames);

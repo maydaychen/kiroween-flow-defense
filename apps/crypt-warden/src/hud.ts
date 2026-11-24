@@ -1,4 +1,4 @@
-import type { TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
+import type { PlacedNode, TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
 import { VOCAB, type GameView, type Inspector, type Speed } from "./game";
 import { getBrandSpriteUrl, getNodeSpriteUrl, getThreatSpriteUrl } from "./sprite-assets";
 import { drawNode } from "./sprites";
@@ -226,6 +226,10 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   shell.append(top, stage, rail, overlay);
   root.replaceChildren(shell);
 
+  /* Whole-run appliance history so dismantled appliances keep their stats in the end sheet. */
+  const runNodes = new Map<string, PlacedNode>();
+  let prevPhase = "idle";
+
   /* cached updates: the DOM is touched only when a value changes */
   const cache = new Map<string, string>();
   const set = (key: string, value: string, apply: (v: string) => void): void => {
@@ -236,6 +240,10 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
 
   function update(view: GameView, inspector: Inspector | null): void {
     const sim = view.sim;
+    const leftEndPhase = sim.phase !== prevPhase && (prevPhase === "victory" || prevPhase === "defeat");
+    if (leftEndPhase || (sim.phase === "idle" && sim.nodes.length === 0 && sim.totalElapsedMs === 0)) runNodes.clear();
+    prevPhase = sim.phase;
+    for (const n of sim.nodes) runNodes.set(n.id, { ...n });
     set("soul", String(Math.round(sim.budget)), (v) => (soul.value.textContent = v));
     set("ward", `${Math.round(sim.integrity)}/${maxIntegrity}`, (v) => (ward.value.textContent = v));
     set("wardLow", String(sim.integrity <= maxIntegrity * 0.3), (v) => ward.value.classList.toggle("low", v === "true"));
@@ -290,8 +298,9 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
       const sec = Math.max(0, Math.round(sim.totalElapsedMs / 1000));
       const dur = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
       set("oDuration", dur, (v) => (oDuration.textContent = v));
-      let mvp = sim.nodes[0];
-      for (const n of sim.nodes) {
+      const history = [...runNodes.values()];
+      let mvp = history[0];
+      for (const n of history) {
         if (!mvp || n.totalDamageDealt > mvp.totalDamageDealt) mvp = n;
       }
       const mvpText = mvp

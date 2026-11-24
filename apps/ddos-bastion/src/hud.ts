@@ -1,4 +1,4 @@
-import type { TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
+import type { PlacedNode, TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
 import { SLA_ALARM_RATIO, VOCAB, type GameView, type Inspector, type Speed } from "./game";
 import { buildPostmortem, formatPostmortemMarkdown, incidentIdFromBlueprint, type PostmortemSummary } from "./postmortem";
 import { getBrandSpriteUrl, getNodeSpriteUrl, getThreatSpriteUrl } from "./sprite-assets";
@@ -218,7 +218,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     [integrityLabel, oSla],
     ["Waves cleared", oWaves],
     ["Anomalies mitigated", oElim],
-    ["MTTM (duration)", oMttm],
+    ["Incident duration", oMttm],
     ["Compute invested", oInvested],
     ["MVP Appliance", oMvp]
   ] as const) {
@@ -265,6 +265,10 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   shell.append(top, stage, rail, overlay);
   root.replaceChildren(shell);
 
+  /* Whole-run appliance history so dismantled appliances keep their stats in the end sheet. */
+  const runNodes = new Map<string, PlacedNode>();
+  let prevPhase = "idle";
+
   /* cached updates: the DOM is touched only when a value changes */
   const cache = new Map<string, string>();
   const set = (key: string, value: string, apply: (v: string) => void): void => {
@@ -275,6 +279,10 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
 
   function update(view: GameView, inspector: Inspector | null): void {
     const sim = view.sim;
+    const leftEndPhase = sim.phase !== prevPhase && (prevPhase === "victory" || prevPhase === "defeat");
+    if (leftEndPhase || (sim.phase === "idle" && sim.nodes.length === 0 && sim.totalElapsedMs === 0)) runNodes.clear();
+    prevPhase = sim.phase;
+    for (const n of sim.nodes) runNodes.set(n.id, { ...n });
     set("compute", String(Math.round(sim.budget)), (v) => (compute.value.textContent = v));
     set("sla", String(Math.round(sim.integrity)), (v) => (sla.value.textContent = v));
     set("slaLow", String(sim.integrity <= maxIntegrity * SLA_ALARM_RATIO), (v) => sla.value.classList.toggle("low", v === "true"));
@@ -326,7 +334,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
       }
     });
     if (over) {
-      const pm = buildPostmortem(view, blueprint);
+      const pm = buildPostmortem(view, blueprint, [...runNodes.values()]);
       latestPm = pm;
       set("oKicker", `${pm.incidentId} // 3AM SRE POSTMORTEM`, (v) => (oKicker.textContent = v));
       set("oStatus", pm.headline, (v) => (oStatus.textContent = v));
@@ -334,7 +342,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
       set("oSla", pm.slaRemaining, (v) => (oSla.textContent = v));
       set("oWaves", pm.wavesCleared, (v) => (oWaves.textContent = v));
       set("oElim", String(pm.anomaliesMitigated), (v) => (oElim.textContent = v));
-      set("oMttm", `${pm.durationLabel} (MTTM)`, (v) => (oMttm.textContent = v));
+      set("oMttm", pm.durationLabel, (v) => (oMttm.textContent = v));
       set("oInvested", String(pm.computeInvested), (v) => (oInvested.textContent = v));
       set("oMvp", pm.mvpAppliance, (v) => (oMvp.textContent = v));
     }

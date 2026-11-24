@@ -47,9 +47,28 @@ export interface BlueprintStudio {
   destroy(): void;
 }
 
-type ParseResult = { ok: true; blueprint: WorldBlueprint; summary: string } | { ok: false; error: string };
+export type ParseResult = { ok: true; blueprint: WorldBlueprint; summary: string } | { ok: false; error: string };
 
-function validateRawJson(raw: string): ParseResult {
+function isNonEmptyString(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/** Field checks beyond kernel validation: the UI renders role and tag text directly. */
+function collectFieldIssues(bp: WorldBlueprint): string[] {
+  const issues: string[] = [];
+  bp.nodeTypes.forEach((nt, i) => {
+    if (!isNonEmptyString((nt as { role?: unknown }).role)) issues.push(`nodeTypes[${i}].role: must be a non-empty string`);
+  });
+  bp.threatTypes.forEach((tt, i) => {
+    const { weakTag, resistTag } = tt as { weakTag?: unknown; resistTag?: unknown };
+    if (weakTag !== undefined && !isNonEmptyString(weakTag)) issues.push(`threatTypes[${i}].weakTag: must be a non-empty string`);
+    if (resistTag !== undefined && !isNonEmptyString(resistTag)) issues.push(`threatTypes[${i}].resistTag: must be a non-empty string`);
+  });
+  return issues;
+}
+
+/** Parses and strictly validates Blueprint Lab JSON. Exported for regression tests. */
+export function validateBlueprintJson(raw: string): ParseResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -66,6 +85,11 @@ function validateRawJson(raw: string): ParseResult {
     const preview = check.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join(" | ");
     const extra = check.issues.length > 3 ? ` (+${check.issues.length - 3} more)` : "";
     return { ok: false, error: `${preview}${extra}` };
+  }
+  const fieldIssues = collectFieldIssues(bp);
+  if (fieldIssues.length > 0) {
+    const more = fieldIssues.length > 3 ? ` (+${fieldIssues.length - 3} more)` : "";
+    return { ok: false, error: `${fieldIssues.slice(0, 3).join(" | ")}${more}` };
   }
   const summary = `Valid WorldBlueprint (${bp.map.width}x${bp.map.height}, ${bp.nodeTypes.length} towers, ${bp.threatTypes.length} threats, ${bp.waves.length} waves)`;
   return { ok: true, blueprint: bp, summary };
@@ -123,7 +147,7 @@ export function createBlueprintStudio(
   let latestValid: WorldBlueprint | null = null;
 
   const refresh = (): void => {
-    const res = validateRawJson(editor.value);
+    const res = validateBlueprintJson(editor.value);
     if (res.ok) {
       latestValid = res.blueprint;
       status.className = "studio-status valid";

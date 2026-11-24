@@ -12,6 +12,10 @@
 
 ## 最近完成
 
+- `2026-11-24 16:30` 针对 `c51b1d2..HEAD` 补齐两轮独立 `codex review` 交叉审查并严格通过 `kiro-cli`（Sonnet 5.5）完成全量 10 项修复（第 2 轮已收敛至 `0 P0 / 0 P1` 触发止损，保留 2 项次要 `P2` 与 3 项 `P3` 待决策）：
+  - `studio.ts` 补齐 `nodeTypes[].role` 非空与 `weakTag` / `resistTag` 字符串严格校验并导出 `validateBlueprintJson`；`main.ts` 支持弹窗开启自动暂停仿真（保持原倍速）与关闭恢复、`AudioEngine.close()` 资源释放及点击启动 Boss Demo 同步解锁音效、Boss Demo 重试一键复原 4 塔并开波；
+  - `renderer.ts` 将震动偏移纳入 `layout` 并对齐基准；`sprites.ts` 在结界受损闪烁时对护盾图标本身应用绯红滤镜；`styles.css` 为 `.intel-bar` 设置 `76px` 限高与纵向滚动；`preview-site.mjs` 对畸形 URL 编码捕获 `URIError` 并返回 `400 Bad Request`；
+  - `postmortem.ts`、`hud.ts` 与相关文档重构结算指标：按实际剩余 SLA 比率生成标题、保留已拆除防御单位的整局投入与输出战绩、将 `MTTM` 统一更名为 `Incident Duration` 并对 Markdown 表格竖线与换行做转义，同时扩展 `tests/apps/enhancements.test.ts` 回归单测。
 - `2026-11-24 11:26` 完成三大评审加分项收官打磨（零修改 `packages/flow-defense-core/` 与 `apps/*/src/game.ts`，保持双端 UI 零共享）：
   - **Tier 1**：修复 Codex Round 2 遗留的 2 项 P2（`main.ts` 组合键松开残留 `pendingCell` 防护与 `blur` 清理、`docs/MANUAL_QA.md` 1024px 描述对齐），重写面向评委的英文首屏 `README.md`（修正 `.kiro/specs/` 过时表述并嵌入 3 张实测截图）及补充 `docs/KIRO_PLAYBOOK.md` 英文完成态摘要；
   - **Tier 2**：在双端 `.stage` 底部接入 `Next-Wave Intel` 波次情报条（含 `20x20` 怪物缩略图与 `Weak:` / `Res:` 克制标签），在双端 `renderer.ts`（`observe` / `reset`）实现 `90ms` 受击闪白、`180ms` 漏怪微震（遵循 `prefers-reduced-motion`）与节流 `WEAK!` / `RESIST` 浮动提示；为 `DDoS Bastion` 新增 `postmortem.ts`（3 AM SRE 复盘统计 + `Copy Postmortem (.md)`）、为 `Crypt Warden` 结算页补充坚守时长与 MVP 防御塔，并在双端新增 1 键 `Play Boss Wave 5 Demo` 演示入口；
@@ -29,6 +33,10 @@
 
 ## 最近验证
 
+- `2026-11-24 16:30` 两轮 `codex review` + `kiro-cli` 修复后全量验收通过：
+  - `codex review --base c51b1d2`（0 P0 / 0 P1 / 7 P2 / 5 P3）-> `kiro-cli` 修复 -> `codex review --uncommitted` 复审收敛至 **0 P0 / 0 P1**（剩余 2 P2 / 3 P3：震动期间静止边缘点击坐标漂移与首波前全拆装置历史清理边界等次要项）；
+  - `pnpm check && pnpm build:site` 退出码 `0`：4 套 TypeScript 检查 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 79 用例，含新增校验、历史保留与 Markdown 转义测试）、`pnpm test:power` 与 `pnpm validate:blueprints` 全过；双端 `.ts` 文件均 `<= 500` 行（最高 `renderer.ts` 499 行）；
+  - `http://localhost:4175/` 运行时点检通过：`curl` 畸形路径 `/%E0%A4%A` 返回 `400` 且 `/` 保持 `200`；真实浏览器验证字段级拒收、`Blueprint` 弹窗冻结与保留 `2x` 恢复、结算显示 `Incident duration`、`RETRY INCIDENT` / `Keep Vigil Again` 完整复原 4 防线并重启第 1 波（`0` 控制台/页面/网络报错；已关闭临时预览进程）。
 - `2026-11-24 11:26` 全量检查与统一展示站点真实浏览器端到端验证通过：
   - `pnpm check && pnpm build:site` 退出码 `0`：4 套 TypeScript 检查 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 65 用例，含新增 `tests/apps/enhancements.test.ts` 的 Boss Demo 与 SRE Postmortem 5 用例）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配全部通过；双端所有 `.ts` 源码均 `<= 500` 行；
   - `http://localhost:4175/`（`pnpm preview:site`）真实浏览器全链路验收通过：

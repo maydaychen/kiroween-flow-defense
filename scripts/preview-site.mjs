@@ -17,8 +17,16 @@ const MIME = {
   ".ico": "image/x-icon"
 };
 
+const BAD_REQUEST = Symbol("bad-request");
+
 function resolveSafeFile(urlPath) {
-  const clean = decodeURIComponent(urlPath.split("?")[0] ?? "/");
+  let clean;
+  try {
+    clean = decodeURIComponent(urlPath.split("?")[0] ?? "/");
+  } catch (err) {
+    if (err instanceof URIError) return BAD_REQUEST;
+    throw err;
+  }
   const rel = clean.replace(/^\/+/, "");
   const abs = path.resolve(siteRoot, rel);
   if (abs !== siteRoot && !abs.startsWith(siteRoot + path.sep)) return null;
@@ -38,6 +46,11 @@ const server = http.createServer((req, res) => {
     return;
   }
   const file = resolveSafeFile(rawUrl);
+  if (file === BAD_REQUEST) {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Bad Request");
+    return;
+  }
   if (!file) {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Not found");

@@ -65,7 +65,7 @@ pnpm preview:bastion      # Serve built DDoS Bastion at http://localhost:4174
 1. **Try Boss Wave 5 in 1 Click**: Click **`Blueprint`** in either game's top bar and choose **`Play Boss Wave 5 Demo`**. It loads a validated showcase Blueprint, deploys all four defense types on valid tactical cells, and immediately starts combat against the **Necromancer Lich** or **SYN Flood Tsunami**.
 2. **Edit Live Blueprint JSON**: Inside **`Blueprint`**, tweak `startingBudget`, enemy speed, tower damage, or wave spawns live. Every keystroke runs `@kiroween/flow-defense-core` `validateBlueprint()`; invalid edits block submission with exact issue paths, and **`Validate & Apply`** hot-reloads the running game without restarting the server.
 3. **Read the Battlefield**: Check the bottom **Next-Wave Intel** bar for upcoming wave composition, sprite previews, and `Weak:` / `Res:` damage-tag counters, and watch live **hit-flash**, **reduced-motion-safe breach shake**, and **`WEAK!` / `RESIST`** callouts during engagements.
-4. **Export a 3 AM SRE Postmortem**: Finish any run in **DDoS Bastion** to get a generated incident postmortem (`INC-XXXX`, PagerDuty SLA summary, MTTM, Compute invested, MVP appliance) with 1-click **`Copy Postmortem (.md)`**.
+4. **Export a 3 AM SRE Postmortem**: Finish any run in **DDoS Bastion** to get a generated incident postmortem (`INC-XXXX`, PagerDuty SLA summary, Incident Duration, Compute invested, MVP appliance) with 1-click **`Copy Postmortem (.md)`**.
 
 Visuals, responsive layouts (`1280x720` & `1024x768`), and manual sound checks are tracked in [`docs/MANUAL_QA.md`](./docs/MANUAL_QA.md).
 

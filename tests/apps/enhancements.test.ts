@@ -1,9 +1,17 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { applyCommand, createSimulation, stepSimulation, validateBlueprint, type WorldBlueprint } from "@kiroween/flow-defense-core";
-import { BOSS_DEMO_PLACEMENTS as CRYPT_PLACEMENTS, buildBossDemoBlueprint as buildCryptBoss } from "../../apps/crypt-warden/src/studio";
-import { BOSS_DEMO_PLACEMENTS as BASTION_PLACEMENTS, buildBossDemoBlueprint as buildBastionBoss } from "../../apps/ddos-bastion/src/studio";
+import { applyCommand, createSimulation, stepSimulation, validateBlueprint, type PlacedNode, type WorldBlueprint } from "@kiroween/flow-defense-core";
+import {
+  BOSS_DEMO_PLACEMENTS as CRYPT_PLACEMENTS,
+  buildBossDemoBlueprint as buildCryptBoss,
+  validateBlueprintJson as validateCryptJson
+} from "../../apps/crypt-warden/src/studio";
+import {
+  BOSS_DEMO_PLACEMENTS as BASTION_PLACEMENTS,
+  buildBossDemoBlueprint as buildBastionBoss,
+  validateBlueprintJson as validateBastionJson
+} from "../../apps/ddos-bastion/src/studio";
 import { createGame as createBastionGame } from "../../apps/ddos-bastion/src/game";
 import { buildPostmortem, formatDuration, formatPostmortemMarkdown } from "../../apps/ddos-bastion/src/postmortem";
 
@@ -68,6 +76,61 @@ describe("Boss Wave 5 Demo blueprints & placements", () => {
   });
 });
 
+describe("Blueprint Lab strict field validation", () => {
+  const apps = [
+    { name: "crypt-warden", path: "apps/crypt-warden/src/blueprint.json", validate: validateCryptJson },
+    { name: "ddos-bastion", path: "apps/ddos-bastion/src/blueprint.json", validate: validateBastionJson }
+  ];
+
+  const errorOf = (res: ReturnType<typeof validateCryptJson>): string => (res.ok ? "" : res.error);
+
+  it.each(apps)("$name accepts its shipped blueprint", ({ path, validate }) => {
+    expect(validate(JSON.stringify(loadJson(path))).ok).toBe(true);
+  });
+
+  it.each(apps)("$name rejects empty, blank, and missing nodeTypes[0].role", ({ path, validate }) => {
+    for (const mutate of [
+      (bp: WorldBlueprint) => ((bp.nodeTypes[0] as { role: unknown }).role = ""),
+      (bp: WorldBlueprint) => ((bp.nodeTypes[0] as { role: unknown }).role = "   "),
+      (bp: WorldBlueprint) => delete (bp.nodeTypes[0] as { role?: unknown }).role
+    ]) {
+      const bp = loadJson(path);
+      mutate(bp);
+      const res = validate(JSON.stringify(bp));
+      expect(res.ok).toBe(false);
+      expect(errorOf(res)).toContain("nodeTypes[0].role");
+    }
+  });
+
+  it.each(apps)("$name rejects numeric threatTypes[0].weakTag and resistTag", ({ path, validate }) => {
+    const bp = loadJson(path);
+    const threat = bp.threatTypes[0] as { weakTag?: unknown; resistTag?: unknown };
+    threat.weakTag = 42;
+    threat.resistTag = 7;
+    const res = validate(JSON.stringify(bp));
+    expect(res.ok).toBe(false);
+    expect(errorOf(res)).toContain("threatTypes[0].weakTag");
+    expect(errorOf(res)).toContain("threatTypes[0].resistTag");
+  });
+
+  it.each(apps)("$name accepts threats that omit weakTag and resistTag", ({ path, validate }) => {
+    const bp = loadJson(path);
+    const threat = bp.threatTypes[0] as { weakTag?: unknown; resistTag?: unknown };
+    delete threat.weakTag;
+    delete threat.resistTag;
+    expect(validate(JSON.stringify(bp)).ok).toBe(true);
+  });
+
+  it.each(apps)("$name lists at most 3 issue paths", ({ path, validate }) => {
+    const bp = loadJson(path);
+    for (const nt of bp.nodeTypes) (nt as { role: unknown }).role = "";
+    for (const tt of bp.threatTypes) (tt as { weakTag?: unknown }).weakTag = 1;
+    const res = validate(JSON.stringify(bp));
+    expect(res.ok).toBe(false);
+    expect(errorOf(res).split(" | ")).toHaveLength(3);
+  });
+});
+
 describe("DDoS Bastion 3 AM SRE Postmortem", () => {
   const base = loadJson("apps/ddos-bastion/src/blueprint.json");
 
@@ -101,7 +164,77 @@ describe("DDoS Bastion 3 AM SRE Postmortem", () => {
     expect(md).toContain(`# Incident Postmortem: ${summary.incidentId}`);
     expect(md).toContain(summary.headline);
     expect(md).toContain(summary.mvpAppliance);
-    expect(md).toContain("Mean Time to Mitigate (MTTM)");
+    expect(md).toContain("Incident Duration");
+    expect(md).not.toContain("MTTM");
+  });
+
+  const finishedView = (bp: WorldBlueprint, integrity: number, nodes: readonly PlacedNode[] = []) => {
+    const game = createBastionGame(bp);
+    game.view.sim = {
+      ...game.view.sim,
+      phase: "victory",
+      integrity,
+      totalElapsedMs: 65_000,
+      nodes: [...nodes]
+    };
+    return game.view;
+  };
+
+  it("headline reports 99.99% only when SLA is fully preserved", () => {
+    const max = base.resources.maxIntegrity;
+    const full = buildPostmortem(finishedView(base, max), base);
+    expect(full.headline).toBe("99.99% SLA Preserved -- Go back to sleep.");
+
+    const partialIntegrity = Math.max(1, Math.floor(max * 0.4));
+    const pct = Math.round((partialIntegrity / max) * 100);
+    const partial = buildPostmortem(finishedView(base, partialIntegrity), base);
+    expect(partial.outcome).toBe("resolved");
+    expect(partial.headline).not.toContain("99.99%");
+    expect(partial.headline).toContain(`${pct}%`);
+    expect(partial.headline).toBe(`Incident Resolved (${pct}% SLA Remaining) -- Origin stabilized.`);
+  });
+
+  it("keeps invested compute and MVP for dismantled appliances via runNodes history", () => {
+    const game = createBastionGame(base);
+    const first = base.nodeTypes[0]!;
+    game.dispatch({ type: "PLACE_NODE", blueprintId: first.id, x: 4, y: 2 });
+    const placed = game.view.sim.nodes[0]!;
+    const sold = { ...placed, totalInvested: 120, totalDamageDealt: 500, kills: 7 };
+    const view = finishedView(base, base.resources.maxIntegrity, []);
+
+    const withHistory = buildPostmortem(view, base, [sold]);
+    expect(withHistory.computeInvested).toBe(120);
+    expect(withHistory.mvpAppliance).toBe(`${first.name} (500 dmg, 7 kills)`);
+
+    const withoutHistory = buildPostmortem(view, base);
+    expect(withoutHistory.computeInvested).toBe(0);
+    expect(withoutHistory.mvpAppliance).toBe("None deployed");
+  });
+
+  it("falls back to live sim nodes when runNodes is empty", () => {
+    const game = createBastionGame(base);
+    const first = base.nodeTypes[0]!;
+    game.dispatch({ type: "PLACE_NODE", blueprintId: first.id, x: 4, y: 2 });
+    const live = game.view.sim.nodes;
+    const view = finishedView(base, base.resources.maxIntegrity, live);
+    expect(buildPostmortem(view, base, []).computeInvested).toBe(Math.round(live[0]!.totalInvested));
+  });
+
+  it("escapes pipes and newlines in Markdown table cells and labels Incident Duration", () => {
+    const bp = structuredClone(base);
+    bp.nodeTypes[0]!.name = "Edge|CDN\nv2\r\nbeta";
+    const game = createBastionGame(bp);
+    game.dispatch({ type: "PLACE_NODE", blueprintId: bp.nodeTypes[0]!.id, x: 4, y: 2 });
+    const node = { ...game.view.sim.nodes[0]!, totalDamageDealt: 90, kills: 3 };
+    const pm = buildPostmortem(finishedView(bp, bp.resources.maxIntegrity), bp, [node]);
+    const md = formatPostmortemMarkdown(pm);
+
+    expect(md).toContain("| Incident Duration | 1:05 |");
+    expect(md).not.toContain("Mean Time to Mitigate");
+    expect(md).toContain("Edge\\|CDN v2 beta (90 dmg, 3 kills)");
+    const row = md.split("\n").filter((line) => line.startsWith("| Top Shield Appliance"));
+    expect(row).toHaveLength(1);
+    expect(row[0]).toMatch(/ \|$/);
   });
 
   it("handles breached run with no deployed appliances", () => {

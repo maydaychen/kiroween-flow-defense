@@ -174,7 +174,9 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
   border-top: 1px solid var(--border-telemetry);
   font-family: var(--font-telemetry);
   font-size: 11px;
-  overflow: hidden;
+  max-height: 76px;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .intel-head { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

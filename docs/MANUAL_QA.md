@@ -56,7 +56,7 @@ Setup: run `pnpm dev:crypt` (`http://localhost:5173`) or `pnpm dev:bastion` (`ht
 | 19 | Click `RETRY INCIDENT` | The run resets to wave 1 with starting Compute and SLA, and the overlay closes. | |
 | 20 | Resize the window to 1024 px wide | Secondary labels hide cleanly, and the top bar wraps only if needed. All top-bar controls and the battlefield stay visible and unclipped, and the page does not scroll horizontally. | |
 | 21 | Use a browser zoom or a high-DPI display | The canvas stays crisp, with no stretched or blurry drawing. | |
-| 22 | Inspect Next-Wave Intel, Blueprint Lab & SRE Postmortem | Next-Wave Intel displays anomaly sprites and `Weak:`/`Res:` tags; `Blueprint` validates live JSON (`Validate & Apply` hot-reloads Compute, `Play Boss Wave 5 Demo` triggers SYN Tsunami); finished runs show INC-ID, MTTM, MVP appliance, and working `Copy Postmortem (.md)`. | |
+| 22 | Inspect Next-Wave Intel, Blueprint Lab & SRE Postmortem | Next-Wave Intel displays anomaly sprites and `Weak:`/`Res:` tags; `Blueprint` validates live JSON (`Validate & Apply` hot-reloads Compute, `Play Boss Wave 5 Demo` triggers SYN Tsunami); finished runs show INC-ID, Incident Duration, MVP appliance, and working `Copy Postmortem (.md)`. | |
 
 ## Both apps
 

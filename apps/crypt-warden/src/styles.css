@@ -171,7 +171,9 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
   background: var(--bg-surface);
   border-top: 1px solid var(--border-stone);
   font-size: 11px;
-  overflow: hidden;
+  max-height: 76px;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .intel-head { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

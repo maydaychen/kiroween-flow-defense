@@ -389,13 +389,18 @@ export function drawCore(ctx: Ctx, cx: number, cy: number, size: number, flash: 
     ctx.restore();
     const pulse = 1 + 0.03 * Math.sin(tMs / 450);
     const drawSize = size * 1.0 * pulse;
-    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.02 * size, drawSize, drawSize);
     if (flash) {
+      ctx.save();
+      ctx.filter = "sepia(1) saturate(6) hue-rotate(-50deg) brightness(0.95)";
+      ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.02 * size, drawSize, drawSize);
+      ctx.restore();
       ctx.strokeStyle = rgba(COLORS.dangerBlood, 0.85);
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, 0.5 * size, 0, Math.PI * 2);
       ctx.stroke();
+    } else {
+      ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.02 * size, drawSize, drawSize);
     }
     ctx.restore();
     return;

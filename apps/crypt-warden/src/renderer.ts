@@ -401,8 +401,9 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
       canvas.height = backingSize(h, dpr);
     }
     const map = view.sim.blueprint.map;
-    layout = computeLayout(w, h, map.width, map.height);
-    if (w <= 0 || h <= 0 || layout.cellSize <= 0) return;
+    const baseLayout = computeLayout(w, h, map.width, map.height);
+    layout = baseLayout;
+    if (w <= 0 || h <= 0 || baseLayout.cellSize <= 0) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
@@ -411,13 +412,16 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    let dx = 0;
+    let dy = 0;
     if (!reducedMotion && nowMs < shakeUntilMs && shakeUntilMs > shakeStartMs) {
       const progress = (nowMs - shakeStartMs) / (shakeUntilMs - shakeStartMs);
       const amp = (1 - Math.min(1, Math.max(0, progress))) * 4.5;
-      const dx = Math.sin(nowMs * 0.14) * amp;
-      const dy = Math.cos(nowMs * 0.19) * amp;
-      ctx.setTransform(dpr, 0, 0, dpr, dx * dpr, dy * dpr);
+      dx = Math.sin(nowMs * 0.14) * amp;
+      dy = Math.cos(nowMs * 0.19) * amp;
     }
+    // Shake shifts the shared layout so drawing and pointer hit-testing stay aligned.
+    layout = { cellSize: baseLayout.cellSize, offsetX: baseLayout.offsetX + dx, offsetY: baseLayout.offsetY + dy };
     const f: Frame = { ctx, l: layout, view, t: nowMs };
     drawBackdrop(f, w, h);
     drawRoutes(f);
