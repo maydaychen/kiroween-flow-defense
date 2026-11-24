@@ -1,3 +1,4 @@
+import { getBlockedSprite, getCoreSprite, getNodeSprite, getThreatSprite } from "./sprite-assets";
 import { COLORS, FONTS, beamColor, protocolCode, rgba, threatColor } from "./theme";
 
 type Ctx = CanvasRenderingContext2D;
@@ -10,6 +11,36 @@ export const THREAT_PERIOD_MS: Readonly<Record<string, number>> = {
   syn_tsunami: 1600
 };
 const DEFAULT_PERIOD_MS = 900;
+
+function drawShadow(ctx: Ctx, y: number, rx: number, ry: number, alpha = 0.5): void {
+  ctx.beginPath();
+  ctx.ellipse(0, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = rgba(COLORS.bgCanvas, alpha);
+  ctx.fill();
+}
+
+function drawAura(ctx: Ctx, y: number, radius: number, color: string, alpha: number): void {
+  const glow = ctx.createRadialGradient(0, y, 0, 0, y, radius);
+  glow.addColorStop(0, rgba(color, alpha));
+  glow.addColorStop(1, rgba(color, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(-radius, y - radius, radius * 2, radius * 2);
+}
+
+function drawProtocolBadge(ctx: Ctx, code: string, u: number, color: string): void {
+  const px = Math.max(8, Math.round(u * 0.34));
+  ctx.font = `700 ${px}px ${FONTS.telemetry}`;
+  const w = Math.ceil(ctx.measureText(code).width + 8);
+  const h = px + 4;
+  const y = 0.78 * u;
+  ctx.beginPath();
+  ctx.roundRect(-w / 2, y - h / 2, w, h, 2);
+  fillStroke(ctx, rgba(COLORS.bgCanvas, 0.88), color, 1);
+  ctx.fillStyle = COLORS.textPhosphor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(code, 0, y + 0.5);
+}
 
 function poly(ctx: Ctx, pts: readonly (readonly [number, number])[]): void {
   ctx.beginPath();
@@ -37,6 +68,19 @@ function label(ctx: Ctx, text: string, x: number, y: number, px: number, color: 
   ctx.fillText(text, x, y);
 }
 
+function drawLevelBadge(ctx: Ctx, u: number, color: string, level: number): void {
+  if (level <= 0) return;
+  const r = Math.max(5, 0.28 * u);
+  ctx.beginPath();
+  ctx.rect(0.92 * u - r, -0.92 * u - r + r * 0.4, r * 2, r * 2);
+  fillStroke(ctx, COLORS.bgSurface, color, 1);
+  ctx.fillStyle = COLORS.textPhosphor;
+  ctx.font = `700 ${Math.max(9, 0.36 * u)}px ${FONTS.telemetry}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(level), 0.92 * u, -0.92 * u + r * 0.4 + 1);
+}
+
 /**
  * Draws one device module. Four silhouettes differ in outline:
  * hexagon (CDN), funnel (LIM), shield (WAF), stepped rack stack (POOL).
@@ -57,6 +101,18 @@ export function drawNode(
   ctx.save();
   ctx.translate(cx, cy);
   const led = 0.5 + 0.5 * Math.sin(tMs / 260);
+  const sprite = getNodeSprite(blueprintId);
+  if (sprite) {
+    drawShadow(ctx, 0.36 * size, 0.36 * size, 0.13 * size, 0.54);
+    drawAura(ctx, -0.04 * size, 0.56 * size, color, 0.16 + 0.06 * led);
+    const drawSize = size * 1.04;
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.04 * size, drawSize, drawSize);
+    const code = protocolCode(blueprintId);
+    if (code) drawProtocolBadge(ctx, code, u, color);
+    drawLevelBadge(ctx, u, color, level);
+    ctx.restore();
+    return;
+  }
   switch (blueprintId) {
     case "edge_cdn": {
       const pts: [number, number][] = [];
@@ -119,17 +175,7 @@ export function drawNode(
   }
   const code = protocolCode(blueprintId);
   if (code) label(ctx, code, 0, blueprintId === "rate_limiter" ? -0.2 * u : 0, Math.max(8, size * 0.2), COLORS.textPhosphor);
-  if (level > 0) {
-    const r = Math.max(5, 0.28 * u);
-    ctx.beginPath();
-    ctx.rect(0.92 * u - r, -0.92 * u - r + r * 0.4, r * 2, r * 2);
-    fillStroke(ctx, COLORS.bgSurface, color, 1);
-    ctx.fillStyle = COLORS.textPhosphor;
-    ctx.font = `700 ${Math.max(9, 0.36 * u)}px ${FONTS.telemetry}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(level), 0.92 * u, -0.92 * u + r * 0.4 + 1);
-  }
+  drawLevelBadge(ctx, u, color, level);
   ctx.restore();
 }
 
@@ -150,6 +196,46 @@ export function drawThreat(
   const c = threatColor(blueprintId);
   ctx.save();
   ctx.translate(cx, cy);
+  const sprite = getThreatSprite(blueprintId);
+  if (sprite) {
+    const hop = Math.abs(s);
+    const cosine = Math.cos(phase * Math.PI * 2);
+    const drawSize =
+      blueprintId === "syn_tsunami"
+        ? 1.12 * size
+        : blueprintId === "sqli_payload"
+          ? 0.98 * size
+          : blueprintId === "cache_stampede"
+            ? 0.94 * size
+            : 0.88 * size;
+    const offsetY =
+      blueprintId === "syn_tsunami"
+        ? (s * 0.06 - 0.06) * size
+        : blueprintId === "cache_stampede"
+          ? -hop * 0.08 * size
+          : blueprintId === "sqli_payload"
+            ? (s * 0.04 - 0.03) * size
+            : -hop * 0.05 * size;
+    const angle =
+      blueprintId === "syn_tsunami"
+        ? cosine * 0.05
+        : blueprintId === "cache_stampede"
+          ? 0.06 + s * 0.04
+          : blueprintId === "sqli_payload"
+            ? s * 0.06
+            : s * 0.08;
+    drawShadow(ctx, 0.34 * size, drawSize * 0.28, drawSize * 0.1, 0.48);
+    if (blueprintId === "syn_tsunami") {
+      drawAura(ctx, offsetY, 0.62 * size, c, 0.26 + 0.08 * s);
+    }
+    ctx.save();
+    ctx.translate(0, offsetY);
+    ctx.rotate(angle);
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
   ctx.lineWidth = 1.5;
   switch (blueprintId) {
     case "bot_scraper": {
@@ -221,6 +307,14 @@ export function drawBlocked(ctx: Ctx, cx: number, cy: number, size: number): voi
   const u = size / 2;
   ctx.save();
   ctx.translate(cx, cy);
+  const sprite = getBlockedSprite();
+  if (sprite) {
+    drawShadow(ctx, 0.36 * size, 0.34 * size, 0.12 * size, 0.48);
+    const drawSize = size * 0.94;
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.03 * size, drawSize, drawSize);
+    ctx.restore();
+    return;
+  }
   ctx.beginPath();
   ctx.roundRect(-0.78 * u, -0.5 * u, 1.56 * u, 1.0 * u, 2);
   fillStroke(ctx, COLORS.bgElevated, COLORS.borderTelemetry, 1.5);
@@ -249,6 +343,24 @@ export function drawCore(ctx: Ctx, cx: number, cy: number, size: number, flash: 
   glow.addColorStop(1, rgba(color, 0));
   ctx.fillStyle = glow;
   ctx.fillRect(-1.3 * u, -1.3 * u, 2.6 * u, 2.6 * u);
+  const sprite = getCoreSprite();
+  if (sprite) {
+    ctx.strokeStyle = rgba(color, flash ? 0.85 : 0.4);
+    ctx.lineWidth = flash ? 2 : 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.92 * u, 0, Math.PI * 2);
+    ctx.stroke();
+    const pulse = 1 + 0.025 * Math.sin(tMs / 420);
+    const drawSize = size * 1.04 * pulse;
+    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.02 * size, drawSize, drawSize);
+    if (flash) {
+      ctx.strokeStyle = rgba(COLORS.dangerSla, 0.9);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-0.5 * size, -0.5 * size, size, size);
+    }
+    ctx.restore();
+    return;
+  }
   // Cluster of four rack nodes around a central core.
   const offsets: [number, number][] = [[-0.46, -0.46], [0.46, -0.46], [-0.46, 0.46], [0.46, 0.46]];
   offsets.forEach(([ox, oy], i) => {

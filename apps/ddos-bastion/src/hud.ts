@@ -1,5 +1,6 @@
 import type { TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
 import { SLA_ALARM_RATIO, VOCAB, type GameView, type Inspector, type Speed } from "./game";
+import { getBrandSpriteUrl, getNodeSpriteUrl } from "./sprite-assets";
 import { drawNode } from "./sprites";
 import { cssVariables, protocolCode } from "./theme";
 
@@ -65,15 +66,25 @@ function stat(cls: string, label: string): { wrap: HTMLElement; value: HTMLEleme
   return { wrap, value };
 }
 
-function sigil(blueprintId: string): HTMLCanvasElement {
+function sigil(blueprintId: string): HTMLElement {
+  const url = getNodeSpriteUrl(blueprintId);
+  if (url) {
+    return el("img", "card-icon", "", {
+      src: url,
+      alt: "",
+      width: "40",
+      height: "40",
+      decoding: "async"
+    });
+  }
   const c = el("canvas");
   const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
-  c.width = 36 * dpr;
-  c.height = 36 * dpr;
+  c.width = 40 * dpr;
+  c.height = 40 * dpr;
   const ctx = c.getContext("2d");
   if (ctx) {
     ctx.scale(dpr, dpr);
-    drawNode(ctx, blueprintId, 18, 18, 34, 0, 0);
+    drawNode(ctx, blueprintId, 20, 20, 36, 0, 0);
   }
   return c;
 }
@@ -92,7 +103,17 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
 
   /* top bar */
   const top = el("header", "topbar");
-  const title = el("h1", "title", "DDOS BASTION // NOC-03");
+  const title = el("h1", "title");
+  title.append(
+    el("img", "brand-icon", "", {
+      src: getBrandSpriteUrl(),
+      alt: "",
+      width: "28",
+      height: "28",
+      decoding: "async"
+    }),
+    document.createTextNode("DDOS BASTION // NOC-03")
+  );
   const incident = stat("incident", "Incident");
   incident.value.textContent = incidentId(blueprint.id);
   const compute = stat("compute", budgetLabel);

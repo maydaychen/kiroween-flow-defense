@@ -12,6 +12,7 @@
 
 ## 最近完成
 
+- `2026-11-24 08:09` 使用本机 `codex` 内置 `image_generation` 为 `apps/ddos-bastion` 生成全套 **11 张** 赛博萌系 × Kiro 幽灵灵感 `256x256` RGBA 透明 PNG 图标（顶栏 SRE 耳机小幽灵徽标与 Favicon、双源站守护灵舱、锁止交换机、4 类防线组件及 4 类异常流量魔灵），接入画布、协议标签叠加层与右侧面板并保留原矢量兜底。
 - `2026-11-24 01:50` 融入 Kiro 小幽灵视觉灵感：新增手绘哥特风守护灵图标 `brand-spirit.png`（顶栏标题徽标 + 页面 Favicon）并升级 `prop-crypt-ward.png` 为“古石结界环护佑 Kiro 风小幽灵圣晶”形象。
 - `2026-11-24 01:41` 使用本机 `codex` 内置 `image_generation` 为 `apps/crypt-warden` 生成 10 张暗黑可爱风（Spooky-Cute）`256x256` RGBA 透明 PNG 图标（4 座防御塔、4 种亡灵怪、墓碑与结界核心），保留原程序化矢量兜底并在画布、侧栏卡片与页面图标生效。
 - `2026-11-24 01:16` 完成 Codex 两轮只读交叉审查与 P0/P1 修复（`c51b1d2`），并通过两个独立应用构建产物的真实浏览器预览验收（`4173` / `4174`）。
@@ -23,6 +24,11 @@
 - `2026-11-20 01:12` 创建两个独立应用壳子 `apps/crypt-warden` 与 `apps/ddos-bastion`，各自包含 `DESIGN.md`、`src/blueprint.json`（5 波次、4 节点、4 威胁）及可编译的 Vite 入口壳子，并补充 `AGENTS.md`、`README.md` 与 `docs/KIRO_PLAYBOOK.md`。
 
 ## 最近验证
+
+- `2026-11-24 08:09` `apps/ddos-bastion` 11 张透明图标接入后全量复检与实测通过：
+  - 全部 11 张 `256x256` RGBA PNG 均通过 `sips` 与 Swift Alpha 校验（`63K`--`101K`，真实透明背景，无文字或棋盘底）；
+  - `pnpm check` 全量通过（退出码 `0`）：`typecheck` 4 套配置 0 错误、`pnpm test:core` 2 文件 / 9 用例、`pnpm test:apps` 4 文件 / 60 用例、`pnpm test:power` 与 `pnpm validate:blueprints` 通过、`pnpm -r build` 全部成功，`dist/index.html` 已重写为 `./assets/brand-noc-spirit-DZ_kaj-v.png` ；
+  - `http://localhost:4174/` 真实浏览器复检（`1280x720` 与 `1024x768`）通过：0 控制台与网络报错、11/11 资源 HTTP `200`、顶栏 `28x28` 徽标与 `40x40` 卡片图标无裁切、`1024x768` 零横向滚动，第 2 波 4 类防线协同抗压与双源站 `(13, 2)` / `(13, 6)` 守护灵渲染清晰。
 
 - `2026-11-24 01:50` Kiro 风幽灵守护灵徽标与结界核心复检通过：
   - `brand-spirit.png`（`68K`）与新版 `prop-crypt-ward.png`（`99K`）均通过真实透明 Alpha 校验与目视复核；
