@@ -13,7 +13,7 @@ import {
   validateBlueprintJson as validateBastionJson
 } from "../../apps/ddos-bastion/src/studio";
 import { createGame as createBastionGame } from "../../apps/ddos-bastion/src/game";
-import { buildPostmortem, formatDuration, formatPostmortemMarkdown } from "../../apps/ddos-bastion/src/postmortem";
+import { buildPostmortem, escapeMdCell, formatDuration, formatPostmortemMarkdown } from "../../apps/ddos-bastion/src/postmortem";
 
 function loadJson(relative: string): WorldBlueprint {
   const full = fileURLToPath(new URL(`../../${relative}`, import.meta.url));
@@ -235,6 +235,81 @@ describe("DDoS Bastion 3 AM SRE Postmortem", () => {
     const row = md.split("\n").filter((line) => line.startsWith("| Top Shield Appliance"));
     expect(row).toHaveLength(1);
     expect(row[0]).toMatch(/ \|$/);
+  });
+
+  it("never rounds a lossy victory up to 100% SLA Remaining", () => {
+    // The postmortem only reads blueprint.resources, so integrity beyond the validator cap is safe to test.
+    const withMax = (maxIntegrity: number): WorldBlueprint => {
+      const bp = structuredClone(base);
+      bp.resources.maxIntegrity = maxIntegrity;
+      return bp;
+    };
+    const bp1000 = withMax(1000);
+    const high = buildPostmortem(finishedView(base, 995), bp1000);
+    expect(high.headline).toBe("Incident Resolved (99.5% SLA Remaining) -- Origin stabilized.");
+    expect(high.headline).not.toContain("(100%");
+
+    const bp100k = withMax(100_000);
+    const near = buildPostmortem(finishedView(base, 99_999), bp100k);
+    expect(near.headline).toBe("Incident Resolved (<100% SLA Remaining) -- Origin stabilized.");
+    expect(near.headline).not.toContain("(100%");
+
+    const full = buildPostmortem(finishedView(base, 1000), bp1000);
+    expect(full.headline).toBe("99.99% SLA Preserved -- Go back to sleep.");
+  });
+
+  /** Splits a GFM table row on unescaped pipes, tracking odd/even backslash parity. */
+  const splitGfmRow = (line: string): string[] => {
+    const cells: string[] = [];
+    let cur = "";
+    let slashes = 0;
+    for (const ch of line) {
+      if (ch === "|" && slashes % 2 === 0) {
+        cells.push(cur);
+        cur = "";
+        slashes = 0;
+        continue;
+      }
+      slashes = ch === "\\" ? slashes + 1 : 0;
+      cur += ch;
+    }
+    cells.push(cur);
+    return cells.slice(1, -1).map((c) => c.trim());
+  };
+  const gfmUnescape = (cell: string): string => cell.replace(/\\([\\|])/g, "$1");
+
+  it("escapes backslashes before pipes so every table row keeps exactly two GFM cells", () => {
+    const cases: { input: string; escaped: string; decoded: string }[] = [
+      { input: "Edge\\|CDN", escaped: "Edge\\\\\\|CDN", decoded: "Edge\\|CDN" },
+      { input: "Edge\\\\|CDN", escaped: "Edge\\\\\\\\\\|CDN", decoded: "Edge\\\\|CDN" },
+      { input: "CDN | Edge\nLine2", escaped: "CDN \\| Edge Line2", decoded: "CDN | Edge Line2" },
+      { input: "Trailing\\", escaped: "Trailing\\\\", decoded: "Trailing\\" }
+    ];
+    const base0 = buildPostmortem(finishedView(base, base.resources.maxIntegrity), base);
+    for (const { input, escaped, decoded } of cases) {
+      expect(escapeMdCell(input)).toBe(escaped);
+      const md = formatPostmortemMarkdown({ ...base0, durationLabel: input, mvpAppliance: input });
+      const rows = md.split("\n").filter((line) => /^\| (Incident Duration|Top Shield Appliance) \|/.test(line));
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        const cells = splitGfmRow(row);
+        expect(cells, row).toHaveLength(2);
+        expect(gfmUnescape(cells[1]!)).toBe(decoded);
+      }
+    }
+  });
+
+  it("round-trips an appliance name containing a backslash and pipe through the Markdown export", () => {
+    const bp = structuredClone(base);
+    bp.nodeTypes[0]!.name = "Edge\\|CDN";
+    const game = createBastionGame(bp);
+    game.dispatch({ type: "PLACE_NODE", blueprintId: bp.nodeTypes[0]!.id, x: 4, y: 2 });
+    const node = { ...game.view.sim.nodes[0]!, totalDamageDealt: 90, kills: 3 };
+    const pm = buildPostmortem(finishedView(bp, bp.resources.maxIntegrity), bp, [node]);
+    const row = formatPostmortemMarkdown(pm).split("\n").find((line) => line.startsWith("| Top Shield Appliance"));
+    const cells = splitGfmRow(row ?? "");
+    expect(cells).toHaveLength(2);
+    expect(gfmUnescape(cells[1]!)).toBe("Edge\\|CDN (90 dmg, 3 kills)");
   });
 
   it("handles breached run with no deployed appliances", () => {

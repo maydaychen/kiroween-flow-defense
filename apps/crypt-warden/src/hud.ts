@@ -21,6 +21,8 @@ export interface Hud {
   readonly stage: HTMLElement;
   update(view: GameView, inspector: Inspector | null): void;
   setMuted(muted: boolean): void;
+  /** Clears the whole-run appliance history. Call when a run restarts. */
+  resetRun(): void;
 }
 
 const TARGET_MODES: TargetingMode[] = ["first", "strongest", "closest"];
@@ -137,7 +139,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   const toast = el("div", "toast", "", { role: "status", "aria-live": "polite" });
   toast.hidden = true;
   canvasWrap.append(canvas, banner, toast);
-  const intelBar = el("section", "intel-bar", "", { "aria-label": "Wave intelligence" });
+  const intelBar = el("section", "intel-bar", "", { "aria-label": "Wave intelligence", tabindex: "0" });
   stage.append(canvasWrap, intelBar);
 
   /* rail */
@@ -228,7 +230,6 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
 
   /* Whole-run appliance history so dismantled appliances keep their stats in the end sheet. */
   const runNodes = new Map<string, PlacedNode>();
-  let prevPhase = "idle";
 
   /* cached updates: the DOM is touched only when a value changes */
   const cache = new Map<string, string>();
@@ -240,9 +241,6 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
 
   function update(view: GameView, inspector: Inspector | null): void {
     const sim = view.sim;
-    const leftEndPhase = sim.phase !== prevPhase && (prevPhase === "victory" || prevPhase === "defeat");
-    if (leftEndPhase || (sim.phase === "idle" && sim.nodes.length === 0 && sim.totalElapsedMs === 0)) runNodes.clear();
-    prevPhase = sim.phase;
     for (const n of sim.nodes) runNodes.set(n.id, { ...n });
     set("soul", String(Math.round(sim.budget)), (v) => (soul.value.textContent = v));
     set("ward", `${Math.round(sim.integrity)}/${maxIntegrity}`, (v) => (ward.value.textContent = v));
@@ -380,5 +378,9 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     mute.setAttribute("aria-pressed", String(muted));
   }
 
-  return { canvas, stage: canvasWrap, update, setMuted };
+  function resetRun(): void {
+    runNodes.clear();
+  }
+
+  return { canvas, stage: canvasWrap, update, setMuted, resetRun };
 }

@@ -179,6 +179,8 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
   overflow-y: auto;
 }
 
+.intel-bar:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset: -2px; }
+
 .intel-head { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .intel-tag {
   font-weight: 700;

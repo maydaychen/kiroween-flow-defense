@@ -12,6 +12,9 @@
 
 ## 最近完成
 
+- `2026-11-24 17:30` 由 `kiro-cli`（Sonnet 5.5）完成 Codex 第 2 轮遗留 5 项收敛修复并扩展单测：
+  - **稳定点击基准 + 终点局部冲击反馈**：移除对可交互网格 `layout` 的震动偏移，将 `180 ms` 漏怪受击微震与冲击波圈（`Recoil` 与 `drawShockRing`）仅作用于非交互的终点结界与源站图标层，保证帧间 `pointerDown` / `pointerUp` 与悬停预览坐标完全一致；
+  - **显式整局历史清理 + 精度与键盘完善**：在双端 `hud.ts` 新增显式 `hud.resetRun()`（仅于 `retry()` 调用）以彻底保留首波前拆塔投资历史；`postmortem.ts` 防止有损通关四舍五入为 `100%`（显示一位小数或 `<100%`）并先于竖线转义反斜杠；双端 `.intel-bar` 支持 `tabindex="0"` 与内嵌焦点环，并在 `tests/apps/enhancements.test.ts` 新增 3 项回归用例。
 - `2026-11-24 16:30` 针对 `c51b1d2..HEAD` 补齐两轮独立 `codex review` 交叉审查并严格通过 `kiro-cli`（Sonnet 5.5）完成全量 10 项修复（第 2 轮已收敛至 `0 P0 / 0 P1` 触发止损，保留 2 项次要 `P2` 与 3 项 `P3` 待决策）：
   - `studio.ts` 补齐 `nodeTypes[].role` 非空与 `weakTag` / `resistTag` 字符串严格校验并导出 `validateBlueprintJson`；`main.ts` 支持弹窗开启自动暂停仿真（保持原倍速）与关闭恢复、`AudioEngine.close()` 资源释放及点击启动 Boss Demo 同步解锁音效、Boss Demo 重试一键复原 4 塔并开波；
   - `renderer.ts` 将震动偏移纳入 `layout` 并对齐基准；`sprites.ts` 在结界受损闪烁时对护盾图标本身应用绯红滤镜；`styles.css` 为 `.intel-bar` 设置 `76px` 限高与纵向滚动；`preview-site.mjs` 对畸形 URL 编码捕获 `URIError` 并返回 `400 Bad Request`；
@@ -33,6 +36,9 @@
 
 ## 最近验证
 
+- `2026-11-24 17:30` `kiro-cli` 修复后全量门禁与 Codex 复核通过：
+  - `pnpm check && pnpm build:site` 退出码 `0`：4 套 TypeScript 检查 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 82 用例，含新增 3 项精度与 GFM 转义回归测试）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配均通过；双端 `.ts` 文件均 `<= 500` 行（最高 `renderer.ts` 499 行）；
+  - `codex review --uncommitted` 复核确认原有 5 项均已解决并维持 **0 P0 / 0 P1**（剩余 1 P2：`ddos-bastion` 多出口中仅对失守出口播放局部冲击波；1 P3：反引号行内代码反斜杠转义权衡）。
 - `2026-11-24 16:30` 两轮 `codex review` + `kiro-cli` 修复后全量验收通过：
   - `codex review --base c51b1d2`（0 P0 / 0 P1 / 7 P2 / 5 P3）-> `kiro-cli` 修复 -> `codex review --uncommitted` 复审收敛至 **0 P0 / 0 P1**（剩余 2 P2 / 3 P3：震动期间静止边缘点击坐标漂移与首波前全拆装置历史清理边界等次要项）；
   - `pnpm check && pnpm build:site` 退出码 `0`：4 套 TypeScript 检查 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 79 用例，含新增校验、历史保留与 Markdown 转义测试）、`pnpm test:power` 与 `pnpm validate:blueprints` 全过；双端 `.ts` 文件均 `<= 500` 行（最高 `renderer.ts` 499 行）；

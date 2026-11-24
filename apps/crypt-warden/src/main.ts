@@ -78,6 +78,7 @@ function boot(): void {
       sell: () => game.sellSelected(),
       retry: () => {
         s.renderer.reset();
+        hud.resetRun();
         game.retry();
         if (opts?.bossDemo) {
           deployBossDemo(game);

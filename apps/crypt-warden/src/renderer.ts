@@ -11,7 +11,7 @@ import {
   type GameView,
   type Layout
 } from "./game";
-import { drawBlocked, drawCore, drawNode, drawRune, drawThreat } from "./sprites";
+import { drawBlocked, drawCore, drawNode, drawRune, drawShockRing, drawThreat, type Recoil } from "./sprites";
 import { COLORS, FIELD, FONTS, rgba, towerColor } from "./theme";
 import { cellKey, sampleRoutePosition, type SimulationEvent } from "@kiroween/flow-defense-core";
 
@@ -179,12 +179,15 @@ function drawBuildHighlights(f: Frame): void {
   }
 }
 
-function drawWards(f: Frame): void {
+function drawWards(f: Frame, recoil: Recoil | null): void {
   const { ctx, l, view, t } = f;
   const flash = view.effectsClockMs < view.effects.leakFlashUntilMs;
   for (const end of routeEnds(view.sim.expandedRoutes)) {
     const c = cellCenter(l, end.x, end.y);
-    drawCore(ctx, c.x, c.y, l.cellSize, flash, t);
+    const cx = c.x + (recoil?.dx ?? 0);
+    const cy = c.y + (recoil?.dy ?? 0);
+    if (recoil) drawShockRing(ctx, cx, cy, l.cellSize, recoil.pulse);
+    drawCore(ctx, cx, cy, l.cellSize, flash, t);
   }
 }
 
@@ -412,23 +415,20 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-    let dx = 0;
-    let dy = 0;
+    let recoil: Recoil | null = null;
     if (!reducedMotion && nowMs < shakeUntilMs && shakeUntilMs > shakeStartMs) {
-      const progress = (nowMs - shakeStartMs) / (shakeUntilMs - shakeStartMs);
-      const amp = (1 - Math.min(1, Math.max(0, progress))) * 4.5;
-      dx = Math.sin(nowMs * 0.14) * amp;
-      dy = Math.cos(nowMs * 0.19) * amp;
+      const pulse = 1 - (nowMs - shakeStartMs) / (shakeUntilMs - shakeStartMs);
+      const amp = Math.min(1, Math.max(0, pulse)) * 4.5;
+      recoil = { dx: Math.sin(nowMs * 0.14) * amp, dy: Math.cos(nowMs * 0.19) * amp, pulse };
     }
-    // Shake shifts the shared layout so drawing and pointer hit-testing stay aligned.
-    layout = { cellSize: baseLayout.cellSize, offsetX: baseLayout.offsetX + dx, offsetY: baseLayout.offsetY + dy };
-    const f: Frame = { ctx, l: layout, view, t: nowMs };
+    // Only the exit cores recoil, so `layout` stays clean for pointer hit-testing and hover preview.
+    const f: Frame = { ctx, l: baseLayout, view, t: nowMs };
     drawBackdrop(f, w, h);
     drawRoutes(f);
     drawGraves(f);
     drawLanternLight(f);
     drawBuildHighlights(f);
-    drawWards(f);
+    drawWards(f, recoil);
     drawNodes(f);
     drawPreview(f);
     drawThreats(f, hitFlashUntil);

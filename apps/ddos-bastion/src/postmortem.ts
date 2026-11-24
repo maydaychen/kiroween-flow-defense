@@ -28,6 +28,14 @@ export function formatDuration(ms: number): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
+/** Never rounds a lossy victory up to a full 100%. */
+function formatSlaLabel(rawPct: number): string {
+  if (Math.round(rawPct) >= 100) {
+    return rawPct < 99.95 ? `${(Math.floor(rawPct * 10) / 10).toFixed(1)}%` : "<100%";
+  }
+  return `${Math.round(rawPct)}%`;
+}
+
 /**
  * Builds a 3 AM on-call SRE incident summary from completed simulation state.
  * `runNodes` is the whole-run appliance history, so dismantled appliances keep their stats.
@@ -40,13 +48,13 @@ export function buildPostmortem(
   const { sim } = view;
   const outcome = sim.phase === "victory" ? "resolved" : "breached";
   const maxInt = blueprint.resources.maxIntegrity;
-  const slaPct = maxInt > 0 ? Math.round((sim.integrity / maxInt) * 100) : 0;
+  const rawPct = maxInt > 0 ? Math.max(0, (sim.integrity / maxInt) * 100) : 0;
   const headline =
     outcome === "breached"
       ? "PagerDuty Sev-1 Escalation -- Origin SLA Exhausted."
       : sim.integrity >= maxInt
         ? "99.99% SLA Preserved -- Go back to sleep."
-        : `Incident Resolved (${slaPct}% SLA Remaining) -- Origin stabilized.`;
+        : `Incident Resolved (${formatSlaLabel(rawPct)} SLA Remaining) -- Origin stabilized.`;
 
   const history = runNodes && runNodes.length > 0 ? runNodes : sim.nodes;
   let computeInvested = 0;
@@ -84,7 +92,7 @@ export function buildPostmortem(
 
 /** Keeps dynamic text inside one Markdown table cell. */
 export function escapeMdCell(value: string): string {
-  return value.replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
+  return value.replace(/\r?\n/g, " ").replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 }
 
 export function formatPostmortemMarkdown(pm: PostmortemSummary): string {

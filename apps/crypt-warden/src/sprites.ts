@@ -464,3 +464,23 @@ export function drawRune(ctx: Ctx, cx: number, cy: number, size: number, variant
   ctx.stroke();
   ctx.restore();
 }
+
+/** Breach recoil for the exit cores only. The interactive layout never moves. */
+export interface Recoil {
+  dx: number;
+  dy: number;
+  /** 1 at the leak, 0 when the recoil ends. */
+  pulse: number;
+}
+
+/** Expanding sigil shockwave ring around a breached exit core. */
+export function drawShockRing(ctx: Ctx, cx: number, cy: number, size: number, pulse: number): void {
+  const p = Math.min(1, Math.max(0, pulse));
+  ctx.save();
+  ctx.strokeStyle = rgba(COLORS.dangerBlood, 0.85 * p);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * (0.45 + 0.75 * (1 - p)), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
