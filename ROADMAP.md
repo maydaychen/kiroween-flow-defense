@@ -12,6 +12,10 @@
 
 ## 最近完成
 
+- `2026-11-24 21:20` 为双世界战场补充 6 张精绘场景贴图并由 `kiro-cli`（Sonnet 5.5）实现独立场景渲染模块（全套游戏与场景素材增至 **28 张**）：
+  - **素材补全**：新增墓园暗夜苔藓泥土 `tile-ground.png`、哥特石板路径 `tile-path.png` 与透明通道墓园出怪门 `prop-spawn-gate.png`；新增机房防静电金属地板 `tile-rack-floor.png`、透明光纤入口 `prop-ingress-port.png` 与低矮八角交换地垫 `prop-junction-hub.png`（均 `256x256` PNG，压暗留白确保前景单位高对比）；
+  - **场景模块（`scenery.ts` 等）**：[apps/crypt-warden](apps/crypt-warden/src/scenery.ts) 实现离屏静态草地拼砖、冷月光晕、熟铁围栏与四角摇曳提灯、按实际连续路径边识别的石板路缘、路径前端符文、出怪传送门及 14 粒黄昏萤火虫；[apps/ddos-bastion](apps/ddos-bastion/src/scenery.ts) 实现离屏机房拼砖、微弱 PCB 纹理、内嵌角落青色角标与指示灯、自适应奇偶行号（含超 26 行 `AA` 等）、双层铠装光纤管道、流量驱动的 `IN-*` 入口脉冲与交叉汇聚点 `prop-junction-hub`（封包虚线绘制于顶层）；
+  - **精确局部冲击波**：双端 `renderer.ts` 新增 `threatRouteById` 与 `recoilByEnd`，多出口场景下漏怪仅在对应失守出口播放局部抖动与冲击圈。
 - `2026-11-24 17:30` 由 `kiro-cli`（Sonnet 5.5）完成 Codex 第 2 轮遗留 5 项收敛修复并扩展单测：
   - **稳定点击基准 + 终点局部冲击反馈**：移除对可交互网格 `layout` 的震动偏移，将 `180 ms` 漏怪受击微震与冲击波圈（`Recoil` 与 `drawShockRing`）仅作用于非交互的终点结界与源站图标层，保证帧间 `pointerDown` / `pointerUp` 与悬停预览坐标完全一致；
   - **显式整局历史清理 + 精度与键盘完善**：在双端 `hud.ts` 新增显式 `hud.resetRun()`（仅于 `retry()` 调用）以彻底保留首波前拆塔投资历史；`postmortem.ts` 防止有损通关四舍五入为 `100%`（显示一位小数或 `<100%`）并先于竖线转义反斜杠；双端 `.intel-bar` 支持 `tabindex="0"` 与内嵌焦点环，并在 `tests/apps/enhancements.test.ts` 新增 3 项回归用例。
@@ -36,6 +40,10 @@
 
 ## 最近验证
 
+- `2026-11-24 21:20` 场景升级全量门禁、Codex 两轮复审与真机视觉验收通过：
+  - **Codex 两轮交叉审查**：第 1 轮（3 P2 / 4 P3）由 `kiro-cli` 全数修复（连续边路缘、封包置顶、离屏地面缓存、门前符文、角灯内移、超 26 行编码与流量驱动光效）；第 2 轮复审确认上述 7 项全部解决并维持 **0 P0 / 0 P1**（触发 2 轮止损，保留 2 项次要 `P2` 与 4 项 `P3`：正常入站洋红脉冲色调、64x64 地图静态路面与几何缓存、场景氛围微粒同步 `animClockMs` 及 5 路合并长徽标限宽）；
+  - **`pnpm check && pnpm build:site`**：退出码 `0`，4 套 TypeScript 检查 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 82 用例）、`pnpm test:power` 与 `pnpm validate:blueprints` 全过；双端 `.ts` 文件均 `<= 486` 行（`packages/flow-defense-core/` 与 `apps/*/src/game.ts` 0 改动）；
+  - **真机浏览器实测与截图刷新**（`http://localhost:4175/`，`1280x720` & `1024x768`）：双端各 17 个本地资源及展示门户 7 个资源全部 HTTP `200`（`0` 控制台/页面/404 报错），悬停 `COV`/建塔光圈高对比无遮挡，已刷新 `docs/screenshots/{crypt-warden,ddos-bastion,portal}.png` 并关闭临时预览服务。
 - `2026-11-24 17:30` `kiro-cli` 修复后全量门禁与 Codex 复核通过：
   - `pnpm check && pnpm build:site` 退出码 `0`：4 套 TypeScript 检查 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 82 用例，含新增 3 项精度与 GFM 转义回归测试）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配均通过；双端 `.ts` 文件均 `<= 500` 行（最高 `renderer.ts` 499 行）；
   - `codex review --uncommitted` 复核确认原有 5 项均已解决并维持 **0 P0 / 0 P1**（剩余 1 P2：`ddos-bastion` 多出口中仅对失守出口播放局部冲击波；1 P3：反引号行内代码反斜杠转义权衡）。

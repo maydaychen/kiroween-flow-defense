@@ -14,9 +14,10 @@ import {
   type GameView,
   type Layout
 } from "./game";
+import { drawFiberTopology, drawNocAmbience, drawNocFloor } from "./scenery";
 import { drawBlocked, drawCore, drawNode, drawShockRing, drawThreat, type Recoil } from "./sprites";
 import { COLORS, FONTS, beamColor, rgba } from "./theme";
-import type { SimulationEvent } from "@kiroween/flow-defense-core";
+import { cellKey, type SimulationEvent } from "@kiroween/flow-defense-core";
 
 export interface Renderer {
   readonly layout: Layout;
@@ -25,10 +26,7 @@ export interface Renderer {
   reset(): void;
 }
 
-/** Packet dash speed in cells per second at 1x. The 2x clock runs twice as fast. */
-const PACKET_CELLS_PER_S = 1.6;
-/** Rack grid and scanline overlays stay at or below 0.10 opacity. */
-const GRID_ALPHA = 0.08;
+/** Scanline overlay stays at or below 0.10 opacity. */
 const SCANLINE_ALPHA = 0.04;
 const HIT_FLASH_MS = 90;
 const SHAKE_MS = 180;
@@ -75,75 +73,6 @@ function isBlocked(view: GameView, x: number, y: number): boolean {
   return (view.sim.blueprint.map.blockedCells ?? []).some((c) => c.x === x && c.y === y);
 }
 
-function drawBackdrop(f: Frame): void {
-  const { ctx, l, view, w, h } = f;
-  const { width, height } = view.sim.blueprint.map;
-  ctx.fillStyle = COLORS.bgCanvas;
-  ctx.fillRect(0, 0, w, h);
-  const gw = width * l.cellSize;
-  const gh = height * l.cellSize;
-  ctx.fillStyle = COLORS.bgSurface;
-  ctx.fillRect(l.offsetX, l.offsetY, gw, gh);
-  ctx.strokeStyle = rgba(COLORS.textPhosphor, GRID_ALPHA);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = 0; x <= width; x += 1) {
-    const px = Math.round(l.offsetX + x * l.cellSize) + 0.5;
-    ctx.moveTo(px, l.offsetY);
-    ctx.lineTo(px, l.offsetY + gh);
-  }
-  for (let y = 0; y <= height; y += 1) {
-    const py = Math.round(l.offsetY + y * l.cellSize) + 0.5;
-    ctx.moveTo(l.offsetX, py);
-    ctx.lineTo(l.offsetX + gw, py);
-  }
-  ctx.stroke();
-}
-
-/** One continuous link-trace polyline per route, with packet dashes that travel toward the route end. */
-function drawLinks(f: Frame): void {
-  const { ctx, l, view } = f;
-  const routes = view.sim.expandedRoutes;
-  const trace = (route: readonly { x: number; y: number }[]): void => {
-    ctx.beginPath();
-    route.forEach((cell, i) => {
-      const c = cellCenter(l, cell.x, cell.y);
-      if (i === 0) ctx.moveTo(c.x, c.y);
-      else ctx.lineTo(c.x, c.y);
-    });
-  };
-  ctx.save();
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.setLineDash([]);
-  ctx.lineWidth = l.cellSize * 0.46;
-  ctx.strokeStyle = COLORS.linkTrace;
-  for (const route of routes) {
-    trace(route);
-    ctx.stroke();
-  }
-  ctx.lineCap = "butt";
-  ctx.lineWidth = Math.max(2, l.cellSize * 0.07);
-  ctx.strokeStyle = rgba(COLORS.accentHealthy, 0.85);
-  const dash = l.cellSize * 0.2;
-  ctx.setLineDash([dash, l.cellSize * 0.6]);
-  // A negative offset moves the dash pattern forward along the path.
-  ctx.lineDashOffset = -((view.animClockMs / 1000) * PACKET_CELLS_PER_S * l.cellSize);
-  for (const route of routes) {
-    trace(route);
-    ctx.stroke();
-  }
-  ctx.restore();
-  ctx.font = `700 ${Math.max(9, l.cellSize * 0.2)}px ${FONTS.telemetry}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillStyle = rgba(COLORS.textMuted, 0.9);
-  routes.forEach((route, i) => {
-    const first = route[0];
-    if (first) ctx.fillText(`IN-${i}`, l.offsetX + first.x * l.cellSize + 3, l.offsetY + first.y * l.cellSize + 3);
-  });
-}
-
 function drawSwitches(f: Frame): void {
   const { ctx, l, view } = f;
   for (const cell of view.sim.blueprint.map.blockedCells ?? []) {
@@ -170,11 +99,25 @@ function drawBuildHighlights(f: Frame): void {
   }
 }
 
-/** One origin core cluster on every unique route end, never on a single merged endpoint. */
-function drawOrigins(f: Frame, recoil: Recoil | null): void {
+interface RecoilWindow {
+  startMs: number;
+  untilMs: number;
+}
+
+/** Local recoil for one exit, or null once its window ends (or under reduced motion). */
+function recoilAt(win: RecoilWindow | undefined, nowMs: number, reducedMotion: boolean): Recoil | null {
+  if (!win || reducedMotion || nowMs >= win.untilMs || win.untilMs <= win.startMs) return null;
+  const pulse = Math.min(1, Math.max(0, 1 - (nowMs - win.startMs) / (win.untilMs - win.startMs)));
+  const amp = pulse * 4.5;
+  return { dx: Math.sin(nowMs * 0.14) * amp, dy: Math.cos(nowMs * 0.19) * amp, pulse };
+}
+
+/** One origin core cluster on every unique route end; only the leaked route's end recoils. */
+function drawOrigins(f: Frame, recoilByEnd: ReadonlyMap<string, RecoilWindow>, reducedMotion: boolean): void {
   const { ctx, l, view, t } = f;
   const flash = view.effectsClockMs < view.effects.leakFlashUntilMs;
   for (const end of routeEnds(view.sim.expandedRoutes)) {
+    const recoil = recoilAt(recoilByEnd.get(cellKey(end.x, end.y)), t, reducedMotion);
     const c = cellCenter(l, end.x, end.y);
     const cx = c.x + (recoil?.dx ?? 0);
     const cy = c.y + (recoil?.dy ?? 0);
@@ -391,16 +334,17 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
   let layout: Layout = { cellSize: 0, offsetX: 0, offsetY: 0 };
   const hitFlashUntil = new Map<string, number>();
   const threatKindById = new Map<string, string>();
+  const threatRouteById = new Map<string, number>();
+  const recoilByEnd = new Map<string, RecoilWindow>();
   const calloutCooldown = new Map<string, number>();
   const callouts: Callout[] = [];
-  let shakeStartMs = 0;
-  let shakeUntilMs = 0;
 
   function observe(events: readonly SimulationEvent[], view: GameView, nowMs: number): void {
     for (const th of view.sim.threats) threatKindById.set(th.id, th.blueprintId);
     for (const ev of events) {
       if (ev.type === "threat_spawned" || ev.type === "threat_eliminated") {
         threatKindById.set(ev.threatId, ev.blueprintId);
+        if (ev.type === "threat_spawned") threatRouteById.set(ev.threatId, ev.routeIndex);
       } else if (ev.type === "node_fired") {
         hitFlashUntil.set(ev.targetId, nowMs + HIT_FLASH_MS);
         const kindId = threatKindById.get(ev.targetId);
@@ -422,8 +366,11 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
           }
         }
       } else if (ev.type === "threat_leaked") {
-        shakeStartMs = nowMs;
-        shakeUntilMs = nowMs + SHAKE_MS;
+        // Only the exit of the route this threat travelled recoils.
+        const routeIndex = threatRouteById.get(ev.threatId);
+        const route = routeIndex === undefined ? undefined : view.sim.expandedRoutes[routeIndex];
+        const end = route?.[route.length - 1];
+        if (end) recoilByEnd.set(cellKey(end.x, end.y), { startMs: nowMs, untilMs: nowMs + SHAKE_MS });
       }
     }
     while (callouts[0] && nowMs - callouts[0].bornMs >= CALLOUT_MS) callouts.shift();
@@ -431,15 +378,17 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     for (const [key, until] of calloutCooldown) if (until <= nowMs) calloutCooldown.delete(key);
     const alive = new Set(view.sim.threats.map((th) => th.id));
     for (const id of threatKindById.keys()) if (!alive.has(id)) threatKindById.delete(id);
+    for (const id of threatRouteById.keys()) if (!alive.has(id)) threatRouteById.delete(id);
+    for (const [key, win] of recoilByEnd) if (win.untilMs <= nowMs) recoilByEnd.delete(key);
   }
 
   function reset(): void {
     hitFlashUntil.clear();
     threatKindById.clear();
+    threatRouteById.clear();
+    recoilByEnd.clear();
     calloutCooldown.clear();
     callouts.length = 0;
-    shakeStartMs = 0;
-    shakeUntilMs = 0;
   }
 
   function render(view: GameView, nowMs: number): void {
@@ -466,22 +415,17 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-    let recoil: Recoil | null = null;
-    if (!reducedMotion && nowMs < shakeUntilMs && shakeUntilMs > shakeStartMs) {
-      const pulse = 1 - (nowMs - shakeStartMs) / (shakeUntilMs - shakeStartMs);
-      const amp = Math.min(1, Math.max(0, pulse)) * 4.5;
-      recoil = { dx: Math.sin(nowMs * 0.14) * amp, dy: Math.cos(nowMs * 0.19) * amp, pulse };
-    }
     // Only the exit cores recoil, so `layout` stays clean for pointer hit-testing and hover preview.
     const f: Frame = { ctx, l: baseLayout, view, t: nowMs, w, h };
-    drawBackdrop(f);
-    drawLinks(f);
+    drawNocFloor(ctx, baseLayout, map, w, h, nowMs);
+    drawFiberTopology(ctx, baseLayout, view, nowMs);
     drawSwitches(f);
     drawBuildHighlights(f);
-    drawOrigins(f, recoil);
+    drawOrigins(f, recoilByEnd, reducedMotion);
     drawNodes(f);
     drawProbe(f);
     drawThreats(f, hitFlashUntil);
+    drawNocAmbience(ctx, baseLayout, map, nowMs, reducedMotion);
     drawEffects(f);
     drawCallouts(f, callouts);
     drawScanlines(f);

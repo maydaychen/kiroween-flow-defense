@@ -13,8 +13,8 @@ An open-source **Kiroween 2026 (`Skeleton Crew`)** submission pairing a determin
 | `packages/flow-defense-core` | Zero-DOM TypeScript simulation kernel (`createSimulation`, `applyCommand`, `stepSimulation`, orthogonal pathing, blueprint validation) + `vitest` & `fast-check` PBT tests | Tested (`2` files, `9` tests; every source file `<= 250` lines, zero DOM/domain words) |
 | `power/` | Portable Kiro Power (`flow-defense-power`) bundling the `summon-defense-app` skill, starter template, and zero-dependency stdio MCP server (`validate_world_blueprint`, `analyze_wave_balance`, `inspect_app_contract`) | Self-tested (`node power/scripts/self-test.mjs`) |
 | `.kiro/` | Tracked Kiro `steering/`, `hooks/`, and completed native Specs (`.kiro/specs/flow-defense-apps-completion/`) | Configured, completed, & tracked in Git |
-| `apps/crypt-warden` | **World #1** -- Gothic graveyard tower defense (`11` bespoke spooky-cute transparent PNGs + Kiro guardian spirit, Canvas 2D renderer, WebAudio SFX, Live Blueprint Lab, Boss Demo) | Playable & verified (`0` shared UI files) |
-| `apps/ddos-bastion` | **World #2** -- 3 AM Cloud NOC defense (`11` cyber-cute Kiro NOC PNGs, route `COV` topology probe, Live Blueprint Lab, Boss Demo, 3 AM SRE Postmortem `.md` exporter) | Playable & verified (`0` shared UI files) |
+| `apps/crypt-warden` | **World #1** -- Gothic graveyard tower defense (`14` bespoke sprites: `11` spooky-cute transparent PNGs + Kiro guardian spirit and `3` scenery textures/props, offscreen-cached Canvas 2D scenery layers, Canvas 2D renderer, WebAudio SFX, Live Blueprint Lab, Boss Demo) | Playable & verified (`0` shared UI files) |
+| `apps/ddos-bastion` | **World #2** -- 3 AM Cloud NOC defense (`14` bespoke sprites: `11` cyber-cute Kiro NOC PNGs and `3` scenery textures/props, offscreen-cached server-room scenery layers, route `COV` topology probe, Live Blueprint Lab, Boss Demo, 3 AM SRE Postmortem `.md` exporter) | Playable & verified (`0` shared UI files) |
 | `portal/` + `scripts/` | Static Dual-World Showcase Portal bundling `/` + `./crypt-warden/` + `./ddos-bastion/` into `dist-site/` | Built (`pnpm build:site`) & verified (`HTTP 200`, zero 404s) |
 
 ## Quick Start & Commands
@@ -49,7 +49,7 @@ pnpm preview:bastion      # Serve built DDoS Bastion at http://localhost:4174
 | **Economy / Integrity** | `Soul` & `Crypt Ward` (`20`) | `Compute` & `SLA %` (`100`) |
 | **Defense Units** | Sanctum Lantern, Frost Obelisk, Silver Ballista, Alchemical Mortar | Edge CDN Cache (`CDN`), Token Bucket Limiter (`LIM`), WAF Engine (`WAF`), Elastic Pool (`POOL`) |
 | **Threat Waves & Boss** | Crypt Crawler, Mist Wraith, Bone Juggernaut, Necromancer Lich | Bot Scraper Swarm, Cache Stampede, SQLi Payload, SYN Flood Tsunami |
-| **Bespoke Visuals** | 11 spooky-cute transparent PNGs + spectral mist + Kiro shrine ward | 11 cyber-cute NOC PNGs + live packet-dash link traces + dual Kiro origin pods |
+| **Bespoke Visuals** (28 sprites total) | 14 bespoke sprites: 11 spooky-cute unit/brand PNGs + 3 scenery textures/props (`tile-ground`, `tile-path`, `prop-spawn-gate`) on an offscreen-cached scenery layer with carved stone curbs & twilight fireflies + spectral mist + Kiro shrine ward | 14 bespoke sprites: 11 cyber-cute NOC unit/brand PNGs + 3 scenery textures/props (`tile-rack-floor`, `prop-ingress-port`, `prop-junction-hub`) on an offscreen-cached scenery layer with raised server-room coordinates & fiber-optic bus conduits + live packet-dash link traces + dual Kiro origin pods |
 | **Signature Tooling** | Next-Wave Intel bar + `WEAK!`/`RESIST` callouts + Live Blueprint Lab | Route `COV` probe + `WEAK!`/`RESIST` + 3 AM SRE Postmortem & `Copy Postmortem (.md)` |
 
 ### Crypt Warden -- Boss Wave 5 Combat

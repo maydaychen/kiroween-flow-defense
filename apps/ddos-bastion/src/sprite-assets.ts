@@ -3,8 +3,11 @@ import nodeEdgeCdnUrl from "./assets/sprites/node-edge-cdn.png";
 import nodeElasticPoolUrl from "./assets/sprites/node-elastic-pool.png";
 import nodeRateLimiterUrl from "./assets/sprites/node-rate-limiter.png";
 import nodeWafEngineUrl from "./assets/sprites/node-waf-engine.png";
+import propIngressPortUrl from "./assets/sprites/prop-ingress-port.png";
+import propJunctionHubUrl from "./assets/sprites/prop-junction-hub.png";
 import propOriginCoreUrl from "./assets/sprites/prop-origin-core.png";
 import propReservedSwitchUrl from "./assets/sprites/prop-reserved-switch.png";
+import tileRackFloorUrl from "./assets/sprites/tile-rack-floor.png";
 import threatBotScraperUrl from "./assets/sprites/threat-bot-scraper.png";
 import threatCacheStampedeUrl from "./assets/sprites/threat-cache-stampede.png";
 import threatSqliPayloadUrl from "./assets/sprites/threat-sqli-payload.png";
@@ -50,7 +53,10 @@ for (const url of [
   ...Object.values(NODE_URLS),
   ...Object.values(THREAT_URLS),
   propReservedSwitchUrl,
-  propOriginCoreUrl
+  propOriginCoreUrl,
+  tileRackFloorUrl,
+  propIngressPortUrl,
+  propJunctionHubUrl
 ]) {
   warm(url);
 }
@@ -81,4 +87,16 @@ export function getBlockedSprite(): HTMLImageElement | null {
 
 export function getCoreSprite(): HTMLImageElement | null {
   return readyImage(propOriginCoreUrl);
+}
+
+export function getFloorTile(): HTMLImageElement | null {
+  return readyImage(tileRackFloorUrl);
+}
+
+export function getIngressSprite(): HTMLImageElement | null {
+  return readyImage(propIngressPortUrl);
+}
+
+export function getJunctionSprite(): HTMLImageElement | null {
+  return readyImage(propJunctionHubUrl);
 }

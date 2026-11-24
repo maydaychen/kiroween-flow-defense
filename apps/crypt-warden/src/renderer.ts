@@ -11,9 +11,10 @@ import {
   type GameView,
   type Layout
 } from "./game";
-import { drawBlocked, drawCore, drawNode, drawRune, drawShockRing, drawThreat, type Recoil } from "./sprites";
-import { COLORS, FIELD, FONTS, rgba, towerColor } from "./theme";
-import { cellKey, sampleRoutePosition, type SimulationEvent } from "@kiroween/flow-defense-core";
+import { drawConsecratedPaths, drawCemeteryGround, drawNightAtmosphere } from "./scenery";
+import { drawBlocked, drawCore, drawNode, drawShockRing, drawThreat, type Recoil } from "./sprites";
+import { COLORS, FONTS, rgba, towerColor } from "./theme";
+import { cellKey, type SimulationEvent } from "@kiroween/flow-defense-core";
 
 export interface Renderer {
   readonly layout: Layout;
@@ -22,8 +23,6 @@ export interface Renderer {
   reset(): void;
 }
 
-const MIST_PER_ROUTE = 6;
-const MIST_CYCLE_MS = 14000;
 const HIT_FLASH_MS = 90;
 const SHAKE_MS = 180;
 const CALLOUT_MS = 750;
@@ -61,79 +60,6 @@ function dashedCircle(f: Frame, x: number, y: number, r: number, color: string):
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
-}
-
-function drawBackdrop(f: Frame, w: number, h: number): void {
-  const { ctx, l, view } = f;
-  const { width, height } = view.sim.blueprint.map;
-  ctx.fillStyle = COLORS.bgCanvas;
-  ctx.fillRect(0, 0, w, h);
-  const gw = width * l.cellSize;
-  const gh = height * l.cellSize;
-  ctx.fillStyle = FIELD.ground;
-  ctx.fillRect(l.offsetX, l.offsetY, gw, gh);
-  ctx.strokeStyle = rgba(COLORS.borderStone, 0.35);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = 0; x <= width; x += 1) {
-    ctx.moveTo(l.offsetX + x * l.cellSize, l.offsetY);
-    ctx.lineTo(l.offsetX + x * l.cellSize, l.offsetY + gh);
-  }
-  for (let y = 0; y <= height; y += 1) {
-    ctx.moveTo(l.offsetX, l.offsetY + y * l.cellSize);
-    ctx.lineTo(l.offsetX + gw, l.offsetY + y * l.cellSize);
-  }
-  ctx.stroke();
-  const cx = l.offsetX + gw / 2;
-  const cy = l.offsetY + gh / 2;
-  const light = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(gw, gh) * 0.75);
-  light.addColorStop(0, rgba(COLORS.accentLantern, 0.09));
-  light.addColorStop(0.6, rgba(COLORS.accentLantern, 0.02));
-  light.addColorStop(1, rgba(COLORS.bgCanvas, 0.55));
-  ctx.fillStyle = light;
-  ctx.fillRect(l.offsetX, l.offsetY, gw, gh);
-}
-
-function drawRoutes(f: Frame): void {
-  const { ctx, l, view, t } = f;
-  const sim = view.sim;
-  const flashing = view.effectsClockMs < view.effects.leakFlashUntilMs;
-  const seen = new Set<string>();
-  const pulse = flashing ? 0.55 + 0.35 * Math.sin(t / 70) : 0.3;
-  const runeColor = flashing ? rgba(COLORS.dangerBlood, pulse) : rgba(COLORS.textAsh, pulse);
-  for (const route of sim.expandedRoutes) {
-    for (const cell of route) {
-      const key = cellKey(cell.x, cell.y);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const x = l.offsetX + cell.x * l.cellSize;
-      const y = l.offsetY + cell.y * l.cellSize;
-      ctx.fillStyle = COLORS.routeEarth;
-      ctx.fillRect(x, y, l.cellSize, l.cellSize);
-      ctx.strokeStyle = rgba(COLORS.borderStone, 0.5);
-      ctx.strokeRect(x + 0.5, y + 0.5, l.cellSize - 1, l.cellSize - 1);
-      const c = cellCenter(l, cell.x, cell.y);
-      drawRune(ctx, c.x, c.y, l.cellSize, cell.x * 3 + cell.y * 5, runeColor);
-    }
-  }
-  // Mist drifts along every path toward its exit.
-  for (const route of sim.expandedRoutes) {
-    const last = route.length - 1;
-    if (last < 1) continue;
-    for (let i = 0; i < MIST_PER_ROUTE; i += 1) {
-      const p = ((t / MIST_CYCLE_MS + i / MIST_PER_ROUTE) % 1) * last;
-      const pos = sampleRoutePosition(route, p);
-      const wobble = Math.sin(t / 900 + i * 2.1) * 0.12;
-      const px = l.offsetX + (pos.x + wobble) * l.cellSize;
-      const py = l.offsetY + (pos.y - wobble) * l.cellSize;
-      const fade = Math.sin((p / last) * Math.PI);
-      const g = ctx.createRadialGradient(px, py, 0, px, py, l.cellSize * 0.55);
-      g.addColorStop(0, rgba(COLORS.accentSpectral, 0.16 * fade));
-      g.addColorStop(1, rgba(COLORS.accentSpectral, 0));
-      ctx.fillStyle = g;
-      ctx.fillRect(px - l.cellSize, py - l.cellSize, l.cellSize * 2, l.cellSize * 2);
-    }
-  }
 }
 
 function drawGraves(f: Frame): void {
@@ -179,10 +105,24 @@ function drawBuildHighlights(f: Frame): void {
   }
 }
 
-function drawWards(f: Frame, recoil: Recoil | null): void {
+interface RecoilWindow {
+  startMs: number;
+  untilMs: number;
+}
+
+/** Local recoil for one exit, or null once its window ends (or under reduced motion). */
+function recoilAt(win: RecoilWindow | undefined, nowMs: number, reducedMotion: boolean): Recoil | null {
+  if (!win || reducedMotion || nowMs >= win.untilMs || win.untilMs <= win.startMs) return null;
+  const pulse = Math.min(1, Math.max(0, 1 - (nowMs - win.startMs) / (win.untilMs - win.startMs)));
+  const amp = pulse * 4.5;
+  return { dx: Math.sin(nowMs * 0.14) * amp, dy: Math.cos(nowMs * 0.19) * amp, pulse };
+}
+
+function drawWards(f: Frame, recoilByEnd: ReadonlyMap<string, RecoilWindow>, reducedMotion: boolean): void {
   const { ctx, l, view, t } = f;
   const flash = view.effectsClockMs < view.effects.leakFlashUntilMs;
   for (const end of routeEnds(view.sim.expandedRoutes)) {
+    const recoil = recoilAt(recoilByEnd.get(cellKey(end.x, end.y)), t, reducedMotion);
     const c = cellCenter(l, end.x, end.y);
     const cx = c.x + (recoil?.dx ?? 0);
     const cy = c.y + (recoil?.dy ?? 0);
@@ -340,16 +280,17 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
   let layout: Layout = { cellSize: 0, offsetX: 0, offsetY: 0 };
   const hitFlashUntil = new Map<string, number>();
   const threatKindById = new Map<string, string>();
+  const threatRouteById = new Map<string, number>();
+  const recoilByEnd = new Map<string, RecoilWindow>();
   const calloutCooldown = new Map<string, number>();
   const callouts: Callout[] = [];
-  let shakeStartMs = 0;
-  let shakeUntilMs = 0;
 
   function observe(events: readonly SimulationEvent[], view: GameView, nowMs: number): void {
     for (const th of view.sim.threats) threatKindById.set(th.id, th.blueprintId);
     for (const ev of events) {
       if (ev.type === "threat_spawned" || ev.type === "threat_eliminated") {
         threatKindById.set(ev.threatId, ev.blueprintId);
+        if (ev.type === "threat_spawned") threatRouteById.set(ev.threatId, ev.routeIndex);
       } else if (ev.type === "node_fired") {
         hitFlashUntil.set(ev.targetId, nowMs + HIT_FLASH_MS);
         const kindId = threatKindById.get(ev.targetId);
@@ -371,8 +312,11 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
           }
         }
       } else if (ev.type === "threat_leaked") {
-        shakeStartMs = nowMs;
-        shakeUntilMs = nowMs + SHAKE_MS;
+        // Only the exit of the route this threat travelled recoils.
+        const routeIndex = threatRouteById.get(ev.threatId);
+        const route = routeIndex === undefined ? undefined : view.sim.expandedRoutes[routeIndex];
+        const end = route?.[route.length - 1];
+        if (end) recoilByEnd.set(cellKey(end.x, end.y), { startMs: nowMs, untilMs: nowMs + SHAKE_MS });
       }
     }
     while (callouts[0] && nowMs - callouts[0].bornMs >= CALLOUT_MS) callouts.shift();
@@ -380,15 +324,17 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     for (const [key, until] of calloutCooldown) if (until <= nowMs) calloutCooldown.delete(key);
     const alive = new Set(view.sim.threats.map((th) => th.id));
     for (const id of threatKindById.keys()) if (!alive.has(id)) threatKindById.delete(id);
+    for (const id of threatRouteById.keys()) if (!alive.has(id)) threatRouteById.delete(id);
+    for (const [key, win] of recoilByEnd) if (win.untilMs <= nowMs) recoilByEnd.delete(key);
   }
 
   function reset(): void {
     hitFlashUntil.clear();
     threatKindById.clear();
+    threatRouteById.clear();
+    recoilByEnd.clear();
     calloutCooldown.clear();
     callouts.length = 0;
-    shakeStartMs = 0;
-    shakeUntilMs = 0;
   }
 
   function render(view: GameView, nowMs: number): void {
@@ -415,23 +361,18 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-    let recoil: Recoil | null = null;
-    if (!reducedMotion && nowMs < shakeUntilMs && shakeUntilMs > shakeStartMs) {
-      const pulse = 1 - (nowMs - shakeStartMs) / (shakeUntilMs - shakeStartMs);
-      const amp = Math.min(1, Math.max(0, pulse)) * 4.5;
-      recoil = { dx: Math.sin(nowMs * 0.14) * amp, dy: Math.cos(nowMs * 0.19) * amp, pulse };
-    }
     // Only the exit cores recoil, so `layout` stays clean for pointer hit-testing and hover preview.
     const f: Frame = { ctx, l: baseLayout, view, t: nowMs };
-    drawBackdrop(f, w, h);
-    drawRoutes(f);
+    drawCemeteryGround(ctx, baseLayout, map, w, h, nowMs);
+    drawConsecratedPaths(ctx, baseLayout, view, nowMs);
     drawGraves(f);
     drawLanternLight(f);
     drawBuildHighlights(f);
-    drawWards(f, recoil);
+    drawWards(f, recoilByEnd, reducedMotion);
     drawNodes(f);
     drawPreview(f);
     drawThreats(f, hitFlashUntil);
+    drawNightAtmosphere(ctx, baseLayout, map, nowMs, reducedMotion);
     drawEffects(f);
     drawCallouts(f, callouts);
   }

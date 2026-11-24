@@ -1,6 +1,7 @@
 import brandSpiritUrl from "./assets/sprites/brand-spirit.png";
 import propCryptWardUrl from "./assets/sprites/prop-crypt-ward.png";
 import propGravestoneUrl from "./assets/sprites/prop-gravestone.png";
+import propSpawnGateUrl from "./assets/sprites/prop-spawn-gate.png";
 import threatBoneJuggernautUrl from "./assets/sprites/threat-bone-juggernaut.png";
 import threatCryptCrawlerUrl from "./assets/sprites/threat-crypt-crawler.png";
 import threatMistWraithUrl from "./assets/sprites/threat-mist-wraith.png";
@@ -8,6 +9,8 @@ import threatNecromancerLichUrl from "./assets/sprites/threat-necromancer-lich.p
 import towerAlchemicalMortarUrl from "./assets/sprites/tower-alchemical-mortar.png";
 import towerFrostObeliskUrl from "./assets/sprites/tower-frost-obelisk.png";
 import towerLanternUrl from "./assets/sprites/tower-lantern.png";
+import tileGroundUrl from "./assets/sprites/tile-ground.png";
+import tilePathUrl from "./assets/sprites/tile-path.png";
 import towerSilverBallistaUrl from "./assets/sprites/tower-silver-ballista.png";
 
 const NODE_URLS: Readonly<Record<string, string>> = {
@@ -50,7 +53,10 @@ for (const url of [
   ...Object.values(NODE_URLS),
   ...Object.values(THREAT_URLS),
   propGravestoneUrl,
-  propCryptWardUrl
+  propCryptWardUrl,
+  tileGroundUrl,
+  tilePathUrl,
+  propSpawnGateUrl
 ]) {
   warm(url);
 }
@@ -81,4 +87,16 @@ export function getBlockedSprite(): HTMLImageElement | null {
 
 export function getCoreSprite(): HTMLImageElement | null {
   return readyImage(propCryptWardUrl);
+}
+
+export function getGroundTile(): HTMLImageElement | null {
+  return readyImage(tileGroundUrl);
+}
+
+export function getPathTile(): HTMLImageElement | null {
+  return readyImage(tilePathUrl);
+}
+
+export function getSpawnGateSprite(): HTMLImageElement | null {
+  return readyImage(propSpawnGateUrl);
 }
