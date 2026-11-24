@@ -3,7 +3,6 @@ import {
   BASTION_AUDIO,
   buildAmbience,
   cellToPan,
-  makeImpulse,
   makePink,
   makeWhite,
   teardownAmbience,
@@ -15,6 +14,8 @@ import {
   type ToneOptions,
   type Voice
 } from "./audio-voices";
+import { buildBus } from "./audio-bus";
+import { createSampleBank, type SampleBankManifest } from "./audio-sampler";
 
 export { BASTION_AUDIO, cellToPan };
 export type { AudioProfile, Synth };
@@ -64,7 +65,8 @@ interface RequestOpts {
   jitter?: number;
 }
 
-export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint): AudioEngine {
+export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint, samples?: SampleBankManifest): AudioEngine {
+  const sampler = samples ? createSampleBank(samples) : null;
   const mapWidth = blueprint?.map.width ?? DEFAULT_MAP_WIDTH;
   const nodeXById = new Map<string, number>();
   /** Cancel callbacks of every voice request that has not settled yet. */
@@ -104,10 +106,11 @@ export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint): 
         master = c.createGain();
         master.gain.value = muted ? 0 : MASTER_LEVEL;
         master.connect(c.destination);
-        buildBus(c, master);
+        ({ dry: dryBus, wet: wetBus } = buildBus(c, master, profile.reverb));
         whiteBuf = makeWhite(c);
         pinkBuf = makePink(c);
         c.onstatechange = () => syncAmbience();
+        sampler?.preload(c, () => syncAmbience());
       }
       if (ctx && ctx.state === "suspended") void ctx.resume().then(syncAmbience, () => undefined);
       syncAmbience();
@@ -122,46 +125,25 @@ export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint): 
     }
   }
 
-  /** dry -> lowShelf -> highShelf -> compressor -> master, with an optional convolver send into the highShelf. */
-  function buildBus(c: AudioContext, out: GainNode): void {
-    const dry = c.createGain();
-    const low = c.createBiquadFilter();
-    low.type = "lowshelf";
-    low.frequency.value = 120;
-    low.gain.value = 2;
-    const high = c.createBiquadFilter();
-    high.type = "highshelf";
-    high.frequency.value = 6500;
-    high.gain.value = -3;
-    dry.connect(low).connect(high);
-    if (typeof c.createDynamicsCompressor === "function") {
-      const comp = c.createDynamicsCompressor();
-      comp.threshold.value = -14;
-      comp.knee.value = 18;
-      comp.ratio.value = 4;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.14;
-      high.connect(comp).connect(out);
-    } else {
-      high.connect(out);
-    }
-    dryBus = dry;
-    try {
-      const wet = c.createGain();
-      const conv = c.createConvolver();
-      conv.buffer = makeImpulse(c, profile.reverb.seconds, profile.reverb.preDelayMs);
-      const back = c.createGain();
-      back.gain.value = profile.reverb.level;
-      wet.connect(conv).connect(back).connect(high);
-      wetBus = wet;
-    } catch {
-      wetBus = null;
-    }
-  }
-
   function ready(): boolean {
     return !muted && ctx !== null && master !== null && dryBus !== null && ctx.state === "running";
   }
+
+  /** Plays a decoded sample. False means the caller should fall back to the synth voice. */
+  function playSample(key: string, o: { pan?: number; delayMs?: number; throttleKey?: string } = {}): boolean {
+    if (!sampler || !ctx || !dryBus || !ready()) return false;
+    const onStart = (): void => {
+      active += 1;
+    };
+    const onEnd = (): void => {
+      active = Math.max(0, active - 1);
+    };
+    return sampler.play(ctx, dryBus, wetBus, key, { ...o, nowMs: nowMs(), activeVoices, onStart, onEnd });
+  }
+
+  const duck = (holdMs: number): void => {
+    if (ctx) sampler?.duckBgm(ctx, holdMs);
+  };
 
   /** Starts one voice request. It counts as active until its last source ends. */
   function request(play: Voice, opts: RequestOpts = {}): void {
@@ -353,11 +335,12 @@ export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint): 
     setTimeout(() => teardownAmbience(old), FADE_OUT_S * 1000 + 40);
   }
 
-  /** The bed plays only while the engine is open, unmuted, and the context is running. */
+  /** The bed plays only while the engine is open, unmuted, and the context is running. A decoded BGM replaces the synth bed. */
   function syncAmbience(): void {
     const want = !closed && !muted && ctx !== null && ctx.state === "running";
-    if (want && !ambience) startAmbience();
-    else if (!want && ambience) stopAmbience(false);
+    const bgmOwned = Boolean(ctx && master && sampler?.syncBgm(ctx, master, want));
+    if (want && !bgmOwned && !ambience) startAmbience();
+    else if ((!want || bgmOwned) && ambience) stopAmbience(false);
   }
 
   function resetRun(): void {
@@ -366,6 +349,7 @@ export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint): 
     active = 0;
     firedThisFrame = 0;
     eliminatedThisFrame = 0;
+    eliminatedStep = 0;
     lastEliminatedMs = -Infinity;
     nodeXById.clear();
   }
@@ -389,36 +373,42 @@ export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint): 
         nodeXById.set(e.nodeId, e.x);
         const placeDelay = staggerMs(placedIdx++);
         placedDelayByNode.set(e.nodeId, placeDelay);
-        if (live) request(profile.placed, { pan: cellToPan(e.x, mapWidth), delayMs: placeDelay, jitter: 0.03 });
+        const o = { pan: cellToPan(e.x, mapWidth), delayMs: placeDelay };
+        if (live && !playSample("placed", o)) request(profile.placed, { ...o, jitter: 0.03 });
       } else if (e.type === "node_sold") {
         const x = nodeXById.get(e.nodeId);
         nodeXById.delete(e.nodeId);
-        if (live) request(profile.sold, { pan: x === undefined ? 0 : cellToPan(x, mapWidth), jitter: 0.04 });
+        const o = { pan: x === undefined ? 0 : cellToPan(x, mapWidth) };
+        if (live && !playSample("sold", o)) request(profile.sold, { ...o, jitter: 0.04 });
       } else if (e.type === "node_upgraded") {
         const x = nodeXById.get(e.nodeId) ?? nodes?.find((n) => n.id === e.nodeId)?.x;
         const base = placedDelayByNode.get(e.nodeId);
         const stagger = staggerMs(upgradedIdx++);
         const upgradeDelay = base === undefined ? stagger : Math.max(base + UPGRADE_AFTER_PLACE_MS, stagger);
-        if (live) request(profile.upgraded, { pan: x === undefined ? 0 : cellToPan(x, mapWidth), delayMs: upgradeDelay });
+        const o = { pan: x === undefined ? 0 : cellToPan(x, mapWidth), delayMs: upgradeDelay };
+        if (live && !playSample("upgraded", o)) request(profile.upgraded, o);
       } else if (!live) {
         continue;
       } else if (e.type === "threat_leaked") {
-        request(profile.leaked, { pan: LEAK_PAN });
+        duck(750);
+        if (!playSample("leaked", { pan: LEAK_PAN })) request(profile.leaked, { pan: LEAK_PAN });
       } else if (e.type === "wave_cleared") {
-        request(profile.cleared);
+        if (!playSample("cleared")) request(profile.cleared);
       } else if (e.type === "wave_started") {
-        request(profile.waveStarted);
+        if (!playSample("waveStarted")) request(profile.waveStarted);
       } else if (e.type === "victory") {
-        request(profile.victory);
+        duck(1400);
+        if (!playSample("victory")) request(profile.victory);
       } else if (e.type === "defeat") {
-        request(profile.defeat);
+        duck(1300);
+        if (!playSample("defeat")) request(profile.defeat);
       } else if (e.type === "threat_eliminated") {
         const t = nowMs();
         if (eliminatedThisFrame >= MAX_ELIMINATED_PER_FRAME || active >= profile.voiceCap || t - lastEliminatedMs < ELIMINATED_MIN_GAP_MS) continue;
         eliminatedThisFrame += 1;
         lastEliminatedMs = t;
         const step = eliminatedStep++;
-        request((s) => profile.eliminated(s, step));
+        if (!playSample("eliminated")) request((s) => profile.eliminated(s, step));
       } else if (e.type === "node_fired") {
         const id = names.get(e.nodeId)?.blueprintId ?? "";
         const voice = Object.hasOwn(profile.fired, id) ? profile.fired[id] : undefined;
@@ -426,7 +416,9 @@ export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint): 
         if (firedThisFrame >= MAX_FIRED_PER_FRAME || active >= profile.voiceCap) continue;
         firedThisFrame += 1;
         // Event coordinates are cell-space centers, so shift by half a cell before the column mapping.
-        request(voice, { pan: cellToPan(e.targetX - 0.5, mapWidth), jitter: 0.045 });
+        const pan = cellToPan(e.targetX - 0.5, mapWidth);
+        // Throttle per shooter so simultaneous shots from different towers of one type all play.
+        if (!playSample(`fired:${id}`, { pan, throttleKey: `fired:${id}:${e.nodeId}` })) request(voice, { pan, jitter: 0.045 });
       }
     }
     // Prune after the loop so node_sold and node_upgraded can still read the unit's real column.
@@ -451,6 +443,7 @@ export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint): 
     muted = true;
     closed = true;
     stopAmbience(true);
+    sampler?.close();
     if (ctx && master) {
       try {
         master.gain.cancelScheduledValues(ctx.currentTime);

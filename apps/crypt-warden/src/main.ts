@@ -3,6 +3,7 @@ import { validateBlueprint, type WorldBlueprint } from "@kiroween/flow-defense-c
 import "./styles.css";
 import rawBlueprint from "./blueprint.json";
 import { CRYPT_AUDIO, createAudio, type AudioEngine } from "./audio";
+import { CRYPT_SAMPLES } from "./audio-samples";
 import { createGame, pointerToCell, type Game } from "./game";
 import { createHud, showBlueprintErrors, type Hud } from "./hud";
 import { createRenderer, type Renderer } from "./renderer";
@@ -61,7 +62,7 @@ function boot(): void {
     session?.audio.close();
 
     const game = createGame(blueprint);
-    const audio = createAudio(CRYPT_AUDIO, blueprint);
+    const audio = createAudio(CRYPT_AUDIO, blueprint, CRYPT_SAMPLES);
     if (wasMuted) audio.setMuted(true);
 
     const hud = createHud(root!, blueprint, {

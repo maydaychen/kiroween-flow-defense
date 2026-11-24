@@ -12,6 +12,11 @@
 
 ## 最近完成
 
+- `2026-11-25 00:05` 双世界音频引擎升级为“真实采样优先 + 无缝循环 BGM”，程序化合成器保留为零延迟兜底（零修改 `packages/flow-defense-core/`、双端 `game.ts` / `hud.ts` / `audio-voices.ts`，双端保持零跨应用导入）：
+  - **41 个 CC0 `.mp3` 音频资产**：[apps/crypt-warden](apps/crypt-warden/src/audio-samples.ts) 接入 `21` 项（`19` 个 SFX：放置 `2`、4 类塔开火各 `2` 个变体、升级、出售、击杀 `2`、波次开始、波次清除、漏怪、胜利、失败；外加寒霜提示 `chill.mp3` 与 `80 BPM` 对拍、`36.00s` 的循环 BGM `bgm-cemetery.mp3`），[apps/ddos-bastion](apps/ddos-bastion/src/audio-samples.ts) 接入 `20` 项（`19` 个 SFX 与 `100 BPM` 对拍、`38.40s` 的循环 BGM `bgm-noc.mp3`）；素材来自 OpenGameArt / Kenney CC0 素材包，新增 `docs/AUDIO_CREDITS.md` 逐文件授权溯源表；仅 `audio-samples.ts` 静态导入 `.mp3`，仅 `main.ts` 导入该清单；
+  - **采样器 `audio-sampler.ts`（双端各一份，均 `269` 行 / `<= 270` 行）**：`fetch` + `decodeAudioData` 预加载（BGM 优先、按 URL 去重）、变体轮询 `pickRoundRobinIndex`（不连续重复）、随机变调 `computePlaybackRate`（钳制于 `[0.75, 1.35]`）、立体声声像与混响发送；`throttleKey` 按发射单位限频（被限频的采样视为已播放，不再叠加合成蜂鸣）；蓝图驱动的寒霜提示 `chill` 采样层；BGM 淡入 `1.2s`，`duckGain` 作为独立乘法节点承担漏怪 / 胜负时的闪避压低与保持；`AbortController` 在 `close()` 时中止加载，`generation` 递增后完成的解码结果被丢弃；
+  - **`audio.ts` 采样优先接入**：`createAudio(profile, blueprint?, samples?)` 在采样未解码或解码失败时回退原有 `request()` 合成；解码出的 BGM 接管环境氛围位并停掉合成底噪；`resetRun()` 取消在播 SFX 与 `eliminatedStep` 归零但不停 BGM；原 `buildBus` 抽出为 `audio-bus.ts` 以保持 `audio.ts` `<= 495` 行；变体轮播以 URL 追踪身份；
+  - **测试与文档**：新增 `tests/apps/audio-samples.test.ts` 与 `tests/apps/fake-webaudio.ts`（辅助函数、磁盘素材完整性、伪造 `AudioContext` 集成测试），共 `32` 项测试；同步更新 `.kiro/steering/tech.md`、`README.md` 与 `portal/index.html`（音频说明与 CC0 署名）。验证结果见下方 `2026-11-25 00:38`。
 - `2026-11-24 23:25` 完成双世界战场路旁实景全面升级，两个解耦世界的专属视觉素材由 **28 项** 增至 **`38`（每世界 `19` 项）**：
   - **实景全图底图与 2.5D 路旁景物（10 项新增素材）**：[apps/crypt-warden](apps/crypt-warden/src/scenery.ts) 新增 `1260x810` 手绘暗夜墓园全幅底图 `bg-cemetery-scene.jpg` 及 4 枚 `256x256` RGBA 透明 2.5D 摆件（扭曲古树 `scenery-gnarled-tree.png`、暖光南瓜丛 `scenery-pumpkin-patch.png`、苔藓残拱柱 `scenery-ruin-pillar.png`、荧光菌岩簇 `scenery-moss-boulders.png`）；[apps/ddos-bastion](apps/ddos-bastion/src/scenery.ts) 新增 `1260x810` 3 AM 云机房全幅地板底图 `bg-noc-scene.jpg` 及 4 枚 `256x256` RGBA 透明 2.5D 摆件（暗色待命机柜 `scenery-server-rack.png`、液冷机组 `scenery-cooling-pod.png`、光纤检修舱 `scenery-cable-bay.png`、运维终端台 `scenery-ops-console.png`）；
   - **自适应清场、落塔底座与离屏缓存**：纯规划函数 `planOffPathProps`（位于无资源引用的 `scenery-helpers.ts` / `scenery-geometry.ts`）按路线距离（邻路仅低矮景物）与奇偶边缘确定性散布，建塔/部署自动清除对应格景物、拆除后自动恢复；[apps/crypt-warden](apps/crypt-warden/src/scenery-props.ts) 与 [apps/ddos-bastion](apps/ddos-bastion/src/scenery-props.ts) 实现静/备建透明缓动（`0.86` / `0.78 -> 0.42` 突出可建高亮）、整层离屏缓存（大图 `64x64` 零重复绘制）与八角石台/机架金属安装底座（复用 `COLORS.bgElevated`）；同期更新 `README.md` 与 `portal/index.html`（38 项素材计数），并刷新 `docs/screenshots/{crypt-warden,ddos-bastion,portal}.png`。
@@ -48,6 +53,10 @@
 
 ## 最近验证
 
+- `2026-11-25 00:38` 真实采样音频升级全量门禁、Codex 两轮复审与真机浏览器运行时/解码验收通过：
+  - **Codex 两轮交叉审查收敛至 `0 P0 / 0 P1`**：第 1 轮（`0 P0 / 1 P1 / 3 P2 / 3 P3`）已通过 `kiro-cli` 全数修复（补齐 `docs/AUDIO_CREDITS.md` 41 文件逐条 CC0 溯源、按发射单位 `throttleKey` 限频、蓝图驱动 `chill` 采样层、`80 / 100 BPM` 节拍对齐 BGM、独立 `duckGain` 乘法闪避与保持、`AbortController` 加载中止、URL 身份轮播）；第 2 轮复审维持 **`0 P0 / 0 P1`**，按两轮止损保留 `2 P2 / 2 P3` 待用户试听后决定是否继续精修（寒霜主音与 `chill` 合并共占 1 声部、`bgm-cemetery.mp3` `36s` 接缝尚存 `0.20` 波形跳变、Bastion 部署/WAF 采样时长略超早期合成规格以及击杀限频时间戳串联边界）；
+  - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：4 套 TypeScript 检查 `0` 错误、`pnpm test:core`（`2` 文件 / `9` 用例）、`pnpm test:apps`（`7` 文件 / `136` 用例，含 `audio-samples.test.ts` `32` 项）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配均通过；`packages/flow-defense-core/`、`game.ts`、`hud.ts` 与 `audio-voices.ts` 保持 `0` 改动，全部 `.ts` 文件均 `<= 500` 行；
+  - **真机浏览器运行时与解码验收通过**（`http://localhost:4175/`，`1280x720`）：双世界完成点击解锁、建塔/部署、`Boss Wave 5 Demo` 战斗与升级/静音切换，Crypt Warden `20` 个独立 `.mp3` 外链与 `21` 项音频（含 `<4 KB` Vite 内联）、DDoS Bastion `14` 个独立 `.mp3` 外链与 `20` 项音频均正常加载与解码，`0` 404、`0` 控制台/页面/`decodeAudioData` 报错；预览服务继续保留运行以便人工听感验收。
 - `2026-11-24 23:25` 路旁实景升级全量门禁、Codex 两轮复审与真机双分辨率视觉验收通过：
   - **Codex 两轮交叉审查收敛至 `0 P0 / 0 P1`**：第 1 轮（0 P0 / 0 P1 / 1 P2 / 2 P3）经 `kiro-cli` 修复（双端静态道具规划与离屏层缓存、`IN-*` 入口徽标置于道具之上、底座改用 `COLORS.bgElevated`）；第 2 轮复审维持 **0 P0 / 0 P1**，按双轮止损保留 1 项次要 `P2` 与 1 项 `P3`（共享入口 `IN-*` 标签置于底座之上及静态蓝图拓扑键惰性缓存）；
   - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：4 套 TypeScript 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（6 文件 / 104 用例，含新增 `tests/apps/scenery.test.ts` 的 10 项路径隔离、邻路矮景、建塔清场/拆塔恢复与非标准地图边界测试）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配均过；`packages/flow-defense-core/` 与双端 `game.ts` 保持 0 改动；
