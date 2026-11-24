@@ -1,6 +1,6 @@
 import type { TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
 import { VOCAB, type GameView, type Inspector, type Speed } from "./game";
-import { getBrandSpriteUrl, getNodeSpriteUrl } from "./sprite-assets";
+import { getBrandSpriteUrl, getNodeSpriteUrl, getThreatSpriteUrl } from "./sprite-assets";
 import { drawNode } from "./sprites";
 import { cssVariables } from "./theme";
 
@@ -8,6 +8,7 @@ export interface HudHandlers {
   arm(index: number): void;
   startWave(): void;
   setSpeed(s: Speed): void;
+  openBlueprint(): void;
   toggleMute(): void;
   setTargeting(mode: TargetingMode): void;
   upgrade(): void;
@@ -120,19 +121,24 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     speed.append(b);
     return b;
   });
+  const studioBtn = el("button", "studio-btn", "Blueprint", { type: "button", title: "Live Blueprint Lab & Boss Demo" });
+  studioBtn.addEventListener("click", () => h.openBlueprint());
   const mute = el("button", "mute", "sound on", { type: "button", "aria-pressed": "false" });
   mute.addEventListener("click", () => h.toggleMute());
   const start = el("button", "start", VOCAB.startWave, { type: "button" });
   start.addEventListener("click", () => h.startWave());
-  top.append(title, soul.wrap, ward.wrap, wave.wrap, score.wrap, el("span", "spacer"), speed, mute, start);
+  top.append(title, soul.wrap, ward.wrap, wave.wrap, score.wrap, el("span", "spacer"), speed, studioBtn, mute, start);
 
   /* stage */
   const stage = el("main", "stage");
+  const canvasWrap = el("div", "canvas-wrap");
   const canvas = el("canvas");
   const banner = el("div", "banner");
   const toast = el("div", "toast", "", { role: "status", "aria-live": "polite" });
   toast.hidden = true;
-  stage.append(canvas, banner, toast);
+  canvasWrap.append(canvas, banner, toast);
+  const intelBar = el("section", "intel-bar", "", { "aria-label": "Wave intelligence" });
+  stage.append(canvasWrap, intelBar);
 
   /* rail */
   const rail = el("aside", "rail");
@@ -198,8 +204,17 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   const oWard = el("dd", "num");
   const oWaves = el("dd", "num");
   const oElim = el("dd", "num");
+  const oDuration = el("dd", "num");
+  const oTopArm = el("dd", "num");
   const oList = el("dl");
-  for (const [label, dd] of [["Score", oScore], [integrityLabel, oWard], ["Waves cleared", oWaves], ["Undead laid to rest", oElim]] as const) {
+  for (const [label, dd] of [
+    ["Score", oScore],
+    [integrityLabel, oWard],
+    ["Waves cleared", oWaves],
+    ["Undead laid to rest", oElim],
+    ["Vigil duration", oDuration],
+    ["Top Sanctum Arm", oTopArm]
+  ] as const) {
     oList.append(el("dt", "", label), dd);
   }
   const replay = el("button", "replay", VOCAB.replay, { type: "button" });
@@ -256,6 +271,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     });
 
     updateInspector(view, inspector);
+    updateIntel(view);
     updateLog(view);
 
     const over = sim.phase === "victory" || sim.phase === "defeat";
@@ -271,7 +287,51 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
       set("oWard", `${Math.round(sim.integrity)}/${maxIntegrity}`, (v) => (oWard.textContent = v));
       set("oWaves", `${view.wavesCleared}/${totalWaves}`, (v) => (oWaves.textContent = v));
       set("oElim", String(view.eliminated), (v) => (oElim.textContent = v));
+      const sec = Math.max(0, Math.round(sim.totalElapsedMs / 1000));
+      const dur = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+      set("oDuration", dur, (v) => (oDuration.textContent = v));
+      let mvp = sim.nodes[0];
+      for (const n of sim.nodes) {
+        if (!mvp || n.totalDamageDealt > mvp.totalDamageDealt) mvp = n;
+      }
+      const mvpText = mvp
+        ? `${blueprint.nodeTypes.find((t) => t.id === mvp.blueprintId)?.name ?? mvp.blueprintId} (${Math.round(mvp.totalDamageDealt)} dmg)`
+        : "None placed";
+      set("oTopArm", mvpText, (v) => (oTopArm.textContent = v));
     }
+  }
+
+  function updateIntel(view: GameView): void {
+    const sim = view.sim;
+    const waveIdx =
+      sim.phase === "victory" ? Math.max(0, totalWaves - 1) : Math.min(sim.currentWaveIndex, Math.max(0, totalWaves - 1));
+    const tagMode = sim.phase === "victory" ? "cleared" : sim.phase === "running" ? "active" : "next";
+    set("intel", `${waveIdx}:${tagMode}`, () => {
+      const wb = blueprint.waves[waveIdx];
+      if (!wb) {
+        intelBar.replaceChildren();
+        return;
+      }
+      const tagLabel =
+        tagMode === "cleared" ? "CLEARED" : tagMode === "active" ? `ACTIVE W${wb.waveNumber}` : `NEXT W${wb.waveNumber}`;
+      const head = el("span", "intel-head");
+      head.append(el("span", `intel-tag ${tagMode}`, tagLabel), el("span", "intel-title", wb.title));
+      const counts = new Map<string, number>();
+      for (const g of wb.groups) counts.set(g.threatTypeId, (counts.get(g.threatTypeId) ?? 0) + g.count);
+      const chips = [...counts.entries()].map(([id, count]) => {
+        const tb = blueprint.threatTypes.find((t) => t.id === id);
+        const chip = el("span", "intel-chip");
+        const iconUrl = getThreatSpriteUrl(id);
+        if (iconUrl) {
+          chip.append(el("img", "intel-icon", "", { src: iconUrl, alt: "", width: "20", height: "20", decoding: "async" }));
+        }
+        chip.append(el("span", "intel-name", `${tb?.name ?? id} \u00d7${count}`));
+        if (tb?.weakTag) chip.append(el("span", "intel-weak", `Weak:${tb.weakTag}`));
+        if (tb?.resistTag) chip.append(el("span", "intel-res", `Res:${tb.resistTag}`));
+        return chip;
+      });
+      intelBar.replaceChildren(head, ...chips);
+    });
   }
 
   function updateInspector(view: GameView, i: Inspector | null): void {
@@ -311,5 +371,5 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     mute.setAttribute("aria-pressed", String(muted));
   }
 
-  return { canvas, stage, update, setMuted };
+  return { canvas, stage: canvasWrap, update, setMuted };
 }

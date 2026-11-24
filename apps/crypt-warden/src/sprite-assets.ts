@@ -63,6 +63,10 @@ export function getNodeSpriteUrl(blueprintId: string): string | null {
   return NODE_URLS[blueprintId] ?? null;
 }
 
+export function getThreatSpriteUrl(blueprintId: string): string | null {
+  return THREAT_URLS[blueprintId] ?? null;
+}
+
 export function getNodeSprite(blueprintId: string): HTMLImageElement | null {
   return readyImage(NODE_URLS[blueprintId]);
 }

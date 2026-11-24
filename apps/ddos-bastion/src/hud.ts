@@ -1,6 +1,7 @@
 import type { TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
 import { SLA_ALARM_RATIO, VOCAB, type GameView, type Inspector, type Speed } from "./game";
-import { getBrandSpriteUrl, getNodeSpriteUrl } from "./sprite-assets";
+import { buildPostmortem, formatPostmortemMarkdown, incidentIdFromBlueprint, type PostmortemSummary } from "./postmortem";
+import { getBrandSpriteUrl, getNodeSpriteUrl, getThreatSpriteUrl } from "./sprite-assets";
 import { drawNode } from "./sprites";
 import { cssVariables, protocolCode } from "./theme";
 
@@ -8,6 +9,7 @@ export interface HudHandlers {
   arm(index: number): void;
   startWave(): void;
   setSpeed(s: Speed): void;
+  openBlueprint(): void;
   toggleMute(): void;
   setTargeting(mode: TargetingMode): void;
   upgrade(): void;
@@ -89,13 +91,6 @@ function sigil(blueprintId: string): HTMLElement {
   return c;
 }
 
-/** Stable pseudo incident number derived from the Blueprint id. */
-function incidentId(blueprintId: string): string {
-  let h = 0;
-  for (let i = 0; i < blueprintId.length; i += 1) h = (h * 31 + blueprintId.charCodeAt(i)) % 10000;
-  return `INC-${String(h).padStart(4, "0")}`;
-}
-
 export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHandlers): Hud {
   applyTheme();
   const { budgetLabel, integrityLabel, maxIntegrity } = blueprint.resources;
@@ -115,7 +110,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     document.createTextNode("DDOS BASTION // NOC-03")
   );
   const incident = stat("incident", "Incident");
-  incident.value.textContent = incidentId(blueprint.id);
+  incident.value.textContent = incidentIdFromBlueprint(blueprint.id);
   const compute = stat("compute", budgetLabel);
   const sla = stat("sla", integrityLabel);
   const wave = stat("wave", "Wave");
@@ -127,19 +122,24 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     speed.append(b);
     return b;
   });
+  const studioBtn = el("button", "studio-btn", "Blueprint", { type: "button", title: "Live Blueprint Lab & Boss Demo" });
+  studioBtn.addEventListener("click", () => h.openBlueprint());
   const mute = el("button", "mute", "sound on", { type: "button", "aria-pressed": "false" });
   mute.addEventListener("click", () => h.toggleMute());
   const start = el("button", "start", VOCAB.startWave, { type: "button" });
   start.addEventListener("click", () => h.startWave());
-  top.append(title, incident.wrap, compute.wrap, sla.wrap, wave.wrap, score.wrap, el("span", "spacer"), speed, mute, start);
+  top.append(title, incident.wrap, compute.wrap, sla.wrap, wave.wrap, score.wrap, el("span", "spacer"), speed, studioBtn, mute, start);
 
   /* stage */
   const stage = el("main", "stage");
+  const canvasWrap = el("div", "canvas-wrap");
   const canvas = el("canvas");
   const banner = el("div", "banner");
   const toast = el("div", "toast", "", { role: "status", "aria-live": "polite" });
   toast.hidden = true;
-  stage.append(canvas, banner, toast);
+  canvasWrap.append(canvas, banner, toast);
+  const intelBar = el("section", "intel-bar", "", { "aria-label": "Threat telemetry intel" });
+  stage.append(canvasWrap, intelBar);
 
   /* rail */
   const rail = el("aside", "rail");
@@ -198,23 +198,68 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   chron.append(log);
   rail.append(dockWrap, insp, chron);
 
-  /* run overlay */
+  /* run overlay + 3 AM SRE postmortem */
   const overlay = el("div", "overlay", "", { role: "dialog", "aria-modal": "true" });
   overlay.hidden = true;
   const sheet = el("div", "sheet");
+  const oKicker = el("div", "overlay-kicker");
   const stamp = el("h2", "stamp");
+  const oStatus = el("p", "postmortem-status");
   const oScore = el("dd", "num");
   const oSla = el("dd", "num");
   const oWaves = el("dd", "num");
   const oElim = el("dd", "num");
+  const oMttm = el("dd", "num");
+  const oInvested = el("dd", "num");
+  const oMvp = el("dd", "num");
   const oList = el("dl");
-  for (const [label, dd] of [["Score", oScore], [integrityLabel, oSla], ["Waves cleared", oWaves], ["Anomalies mitigated", oElim]] as const) {
+  for (const [label, dd] of [
+    ["Score", oScore],
+    [integrityLabel, oSla],
+    ["Waves cleared", oWaves],
+    ["Anomalies mitigated", oElim],
+    ["MTTM (duration)", oMttm],
+    ["Compute invested", oInvested],
+    ["MVP Appliance", oMvp]
+  ] as const) {
     oList.append(el("dt", "", label), dd);
   }
+  const overlayActions = el("div", "overlay-actions");
+  const copyPm = el("button", "copy-md", "Copy Postmortem (.md)", { type: "button" });
   const retry = el("button", "replay", VOCAB.replay, { type: "button" });
   retry.addEventListener("click", () => h.retry());
-  sheet.append(stamp, oList, retry);
+  overlayActions.append(copyPm, retry);
+  sheet.append(oKicker, stamp, oStatus, oList, overlayActions);
   overlay.append(sheet);
+
+  let latestPm: PostmortemSummary | null = null;
+  let copyTimer = 0;
+  copyPm.addEventListener("click", () => {
+    if (!latestPm) return;
+    window.clearTimeout(copyTimer);
+    const md = formatPostmortemMarkdown(latestPm);
+    if (!navigator.clipboard?.writeText) {
+      copyPm.textContent = "Clipboard unavailable";
+      copyTimer = window.setTimeout(() => {
+        copyPm.textContent = "Copy Postmortem (.md)";
+      }, 2200);
+      return;
+    }
+    void navigator.clipboard.writeText(md).then(
+      () => {
+        copyPm.textContent = "Copied .md!";
+        copyTimer = window.setTimeout(() => {
+          copyPm.textContent = "Copy Postmortem (.md)";
+        }, 2000);
+      },
+      () => {
+        copyPm.textContent = "Copy blocked";
+        copyTimer = window.setTimeout(() => {
+          copyPm.textContent = "Copy Postmortem (.md)";
+        }, 2200);
+      }
+    );
+  });
 
   const shell = el("div", "shell");
   shell.append(top, stage, rail, overlay);
@@ -264,6 +309,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     });
 
     updateInspector(view, inspector);
+    updateIntel(view);
     updateLog(view);
 
     const over = sim.phase === "victory" || sim.phase === "defeat";
@@ -272,14 +318,59 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
       overlay.classList.toggle("victory", v === "victory");
       overlay.classList.toggle("defeat", v === "defeat");
       stamp.textContent = v === "victory" ? VOCAB.victory : v === "defeat" ? VOCAB.defeat : "";
-      if (v !== "") retry.focus();
+      if (v === "") {
+        latestPm = null;
+        copyPm.textContent = "Copy Postmortem (.md)";
+      } else {
+        retry.focus();
+      }
     });
     if (over) {
-      set("oScore", String(Math.round(sim.score)), (v) => (oScore.textContent = v));
-      set("oSla", `${Math.round(sim.integrity)}/${maxIntegrity}`, (v) => (oSla.textContent = v));
-      set("oWaves", `${view.wavesCleared}/${totalWaves}`, (v) => (oWaves.textContent = v));
-      set("oElim", String(view.eliminated), (v) => (oElim.textContent = v));
+      const pm = buildPostmortem(view, blueprint);
+      latestPm = pm;
+      set("oKicker", `${pm.incidentId} // 3AM SRE POSTMORTEM`, (v) => (oKicker.textContent = v));
+      set("oStatus", pm.headline, (v) => (oStatus.textContent = v));
+      set("oScore", String(pm.score), (v) => (oScore.textContent = v));
+      set("oSla", pm.slaRemaining, (v) => (oSla.textContent = v));
+      set("oWaves", pm.wavesCleared, (v) => (oWaves.textContent = v));
+      set("oElim", String(pm.anomaliesMitigated), (v) => (oElim.textContent = v));
+      set("oMttm", `${pm.durationLabel} (MTTM)`, (v) => (oMttm.textContent = v));
+      set("oInvested", String(pm.computeInvested), (v) => (oInvested.textContent = v));
+      set("oMvp", pm.mvpAppliance, (v) => (oMvp.textContent = v));
     }
+  }
+
+  function updateIntel(view: GameView): void {
+    const sim = view.sim;
+    const waveIdx =
+      sim.phase === "victory" ? Math.max(0, totalWaves - 1) : Math.min(sim.currentWaveIndex, Math.max(0, totalWaves - 1));
+    const tagMode = sim.phase === "victory" ? "cleared" : sim.phase === "running" ? "active" : "next";
+    set("intel", `${waveIdx}:${tagMode}`, () => {
+      const wb = blueprint.waves[waveIdx];
+      if (!wb) {
+        intelBar.replaceChildren();
+        return;
+      }
+      const tagLabel =
+        tagMode === "cleared" ? "CLEARED" : tagMode === "active" ? `ACTIVE W${wb.waveNumber}` : `NEXT W${wb.waveNumber}`;
+      const head = el("span", "intel-head");
+      head.append(el("span", `intel-tag ${tagMode}`, tagLabel), el("span", "intel-title", wb.title));
+      const counts = new Map<string, number>();
+      for (const g of wb.groups) counts.set(g.threatTypeId, (counts.get(g.threatTypeId) ?? 0) + g.count);
+      const chips = [...counts.entries()].map(([id, count]) => {
+        const tb = blueprint.threatTypes.find((t) => t.id === id);
+        const chip = el("span", "intel-chip");
+        const iconUrl = getThreatSpriteUrl(id);
+        if (iconUrl) {
+          chip.append(el("img", "intel-icon", "", { src: iconUrl, alt: "", width: "20", height: "20", decoding: "async" }));
+        }
+        chip.append(el("span", "intel-name", `${tb?.name ?? id} \u00d7${count}`));
+        if (tb?.weakTag) chip.append(el("span", "intel-weak", `Weak:${tb.weakTag}`));
+        if (tb?.resistTag) chip.append(el("span", "intel-res", `Res:${tb.resistTag}`));
+        return chip;
+      });
+      intelBar.replaceChildren(head, ...chips);
+    });
   }
 
   function updateInspector(view: GameView, i: Inspector | null): void {
@@ -319,5 +410,5 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     mute.setAttribute("aria-pressed", String(muted));
   }
 
-  return { canvas, stage, update, setMuted };
+  return { canvas, stage: canvasWrap, update, setMuted };
 }

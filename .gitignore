@@ -27,6 +27,7 @@ AGENTS.local.md
 # Node 依赖、缓存与构建产物（严禁将 .kiro/ 或 pnpm-lock.yaml 加入忽略）
 node_modules/
 dist/
+dist-site/
 build/
 coverage/
 .vite/

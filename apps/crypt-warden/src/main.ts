@@ -2,72 +2,156 @@
 import { validateBlueprint, type WorldBlueprint } from "@kiroween/flow-defense-core";
 import "./styles.css";
 import rawBlueprint from "./blueprint.json";
-import { CRYPT_AUDIO, createAudio } from "./audio";
+import { CRYPT_AUDIO, createAudio, type AudioEngine } from "./audio";
 import { createGame, pointerToCell } from "./game";
-import { createHud, showBlueprintErrors } from "./hud";
-import { createRenderer } from "./renderer";
+import { createHud, showBlueprintErrors, type Hud } from "./hud";
+import { createRenderer, type Renderer } from "./renderer";
+import { BOSS_DEMO_PLACEMENTS, createBlueprintStudio } from "./studio";
+
+interface Session {
+  game: ReturnType<typeof createGame>;
+  audio: AudioEngine;
+  hud: Hud;
+  renderer: Renderer;
+  leftDown: boolean;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (target as HTMLElement).isContentEditable;
+}
 
 function boot(): void {
   const root = document.getElementById("app");
   if (!root) return;
 
-  const blueprint = rawBlueprint as unknown as WorldBlueprint;
-  const validation = validateBlueprint(blueprint);
+  const defaultBlueprint = rawBlueprint as unknown as WorldBlueprint;
+  const validation = validateBlueprint(defaultBlueprint);
   if (!validation.valid) {
     showBlueprintErrors(root, validation.issues);
     return;
   }
 
-  const game = createGame(blueprint);
-  const audio = createAudio(CRYPT_AUDIO, blueprint);
-  const hud = createHud(root, blueprint, {
-    arm: (index) => game.armBuild(index),
-    startWave: () => game.startWave(),
-    setSpeed: (s) => game.setSpeed(s),
-    toggleMute: () => {
-      audio.setMuted(!audio.muted);
-      hud.setMuted(audio.muted);
-    },
-    setTargeting: (mode) => game.setTargeting(mode),
-    upgrade: () => game.upgradeSelected(),
-    sell: () => game.sellSelected(),
-    retry: () => game.retry()
+  let session: Session | null = null;
+  const studio = createBlueprintStudio(defaultBlueprint, {
+    onApply: (bp) => mountWorld(bp),
+    onBossDemo: (bp) => mountWorld(bp, { bossDemo: true })
   });
-  const renderer = createRenderer(hud.canvas, hud.stage);
-  const { width, height } = blueprint.map;
 
-  const cellAt = (e: PointerEvent) => {
-    const rect = hud.canvas.getBoundingClientRect();
-    return pointerToCell(renderer.layout, e.clientX - rect.left, e.clientY - rect.top, width, height);
-  };
+  function mountWorld(blueprint: WorldBlueprint, opts?: { bossDemo?: boolean }): void {
+    const check = validateBlueprint(blueprint);
+    if (!check.valid) {
+      showBlueprintErrors(root!, check.issues);
+      return;
+    }
 
-  hud.canvas.addEventListener("pointermove", (e) => game.hover(cellAt(e)));
-  hud.canvas.addEventListener("pointerleave", () => game.hover(null));
-  hud.canvas.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
-    const cell = cellAt(e);
-    game.hover(cell);
-    game.pointerDown(cell);
+    const wasMuted = session?.audio.muted ?? false;
+    session?.audio.setMuted(true);
+
+    const game = createGame(blueprint);
+    const audio = createAudio(CRYPT_AUDIO, blueprint);
+    if (wasMuted) audio.setMuted(true);
+
+    const hud = createHud(root!, blueprint, {
+      arm: (index) => game.armBuild(index),
+      startWave: () => game.startWave(),
+      setSpeed: (sp) => game.setSpeed(sp),
+      openBlueprint: () => studio.open(blueprint),
+      toggleMute: () => {
+        audio.setMuted(!audio.muted);
+        hud.setMuted(audio.muted);
+      },
+      setTargeting: (mode) => game.setTargeting(mode),
+      upgrade: () => game.upgradeSelected(),
+      sell: () => game.sellSelected(),
+      retry: () => {
+        s.renderer.reset();
+        game.retry();
+      }
+    });
+    if (wasMuted) hud.setMuted(true);
+
+    const renderer = createRenderer(hud.canvas, hud.stage);
+    const s: Session = { game, audio, hud, renderer, leftDown: false };
+    session = s;
+
+    if (opts?.bossDemo) {
+      for (const p of BOSS_DEMO_PLACEMENTS) {
+        game.dispatch({ type: "PLACE_NODE", blueprintId: p.blueprintId, x: p.x, y: p.y });
+        if (p.upgrade) {
+          const placed = game.view.sim.nodes.find((n) => n.x === p.x && n.y === p.y);
+          if (placed) game.dispatch({ type: "UPGRADE_NODE", nodeId: placed.id });
+        }
+      }
+      game.startWave();
+    }
+
+    const { width, height } = blueprint.map;
+    const cellAt = (e: PointerEvent) => {
+      const rect = hud.canvas.getBoundingClientRect();
+      return pointerToCell(renderer.layout, e.clientX - rect.left, e.clientY - rect.top, width, height);
+    };
+
+    hud.canvas.addEventListener("pointermove", (e) => {
+      if (s.leftDown && (e.buttons & 1) === 0) {
+        s.leftDown = false;
+        game.pointerCancel();
+      }
+      game.hover(cellAt(e));
+    });
+    hud.canvas.addEventListener("pointerleave", () => game.hover(null));
+    hud.canvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) {
+        if (s.leftDown) {
+          s.leftDown = false;
+          game.pointerCancel();
+        }
+        return;
+      }
+      s.leftDown = true;
+      const cell = cellAt(e);
+      game.hover(cell);
+      game.pointerDown(cell);
+    });
+    hud.canvas.addEventListener("pointerup", (e) => {
+      if (e.button !== 0) {
+        if (s.leftDown) {
+          s.leftDown = false;
+          game.pointerCancel();
+        }
+        return;
+      }
+      s.leftDown = false;
+      game.pointerUp(cellAt(e));
+      if (e.pointerType !== "mouse") game.hover(null);
+    });
+    hud.canvas.addEventListener("pointercancel", () => {
+      s.leftDown = false;
+      game.pointerCancel();
+    });
+  }
+
+  mountWorld(defaultBlueprint);
+
+  window.addEventListener("blur", () => {
+    if (!session) return;
+    session.leftDown = false;
+    session.game.pointerCancel();
   });
-  hud.canvas.addEventListener("pointerup", (e) => {
-    if (e.button !== 0) return;
-    game.pointerUp(cellAt(e));
-    if (e.pointerType !== "mouse") game.hover(null);
-  });
-  hud.canvas.addEventListener("pointercancel", () => game.pointerCancel());
 
   // The first user gesture unlocks audio; later gestures retry a suspended context.
-  const unlock = (): void => audio.unlock();
+  const unlock = (): void => session?.audio.unlock();
   window.addEventListener("pointerdown", unlock, true);
   window.addEventListener("pointerup", unlock, true);
   window.addEventListener("keydown", unlock, true);
 
   window.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!session || studio.isOpen() || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
     if (e.key === "Escape") {
-      game.clearSelection();
+      session.game.clearSelection();
     } else if (e.key >= "1" && e.key <= "4") {
-      game.armBuild(Number(e.key));
+      session.game.armBuild(Number(e.key));
     }
   });
 
@@ -75,11 +159,15 @@ function boot(): void {
   const frame = (ts: number): void => {
     const delta = last < 0 ? 0 : ts - last;
     last = ts;
-    game.tick(delta);
-    audio.beginFrame();
-    audio.handle(game.drainEvents(), game.view.nodeNames);
-    renderer.render(game.view, ts);
-    hud.update(game.view, game.inspect());
+    if (session) {
+      session.game.tick(delta);
+      const events = session.game.drainEvents();
+      session.audio.beginFrame();
+      session.audio.handle(events, session.game.view.nodeNames);
+      session.renderer.observe(events, session.game.view, ts);
+      session.renderer.render(session.game.view, ts);
+      session.hud.update(session.game.view, session.game.inspect());
+    }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

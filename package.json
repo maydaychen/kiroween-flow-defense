@@ -16,6 +16,8 @@
     "dev:bastion": "pnpm --filter @kiroween/flow-defense-core build && pnpm --filter @kiroween/ddos-bastion dev",
     "preview:crypt": "test -f apps/crypt-warden/dist/index.html || { echo 'Build first: run pnpm build (apps/crypt-warden/dist/index.html is missing)' >&2; exit 1; } && pnpm --filter @kiroween/flow-defense-core build && pnpm --filter @kiroween/crypt-warden preview",
     "preview:bastion": "test -f apps/ddos-bastion/dist/index.html || { echo 'Build first: run pnpm build (apps/ddos-bastion/dist/index.html is missing)' >&2; exit 1; } && pnpm --filter @kiroween/flow-defense-core build && pnpm --filter @kiroween/ddos-bastion preview",
+    "build:site": "pnpm build && node scripts/build-site.mjs",
+    "preview:site": "test -f dist-site/index.html || { echo 'Build site first: run pnpm build:site' >&2; exit 1; } && node scripts/preview-site.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm validate:blueprints && pnpm build"
   },
   "devDependencies": {

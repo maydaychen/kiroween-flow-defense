@@ -1,80 +1,79 @@
 # Kiroween Flow Defense (`Skeleton Crew` Entry)
 
-A lean, deterministic flow-defense kernel, a custom **Kiro Power**, and two structurally decoupled web applications built on top of the same simulation core for **Kiroween 2026** (`Skeleton Crew` category).
+**1 Zero-DOM Kernel. 1 Kiro Power. 2 Completely Different Worlds.**
 
-## Architecture Overview
+An open-source **Kiroween 2026 (`Skeleton Crew`)** submission pairing a deterministic TypeScript flow-defense simulation engine (`@kiroween/flow-defense-core`), a custom **Kiro Power** (`flow-defense-power` with stdio MCP tools & skill), completed native **Kiro Specs** (`.kiro/specs/`), and two visually & mechanically decoupled browser games sharing **zero** UI files.
 
-| Workspace / Folder | Role | Current Status |
+![Unified Dual-World Showcase Portal](docs/screenshots/portal.png)
+
+## Why Skeleton Crew? Architecture at a Glance
+
+| Workspace / Folder | Role | Verification & Status |
 | --- | --- | --- |
-| `packages/flow-defense-core` | Zero-DOM TypeScript simulation kernel (`createSimulation`, `applyCommand`, `stepSimulation`, orthogonal pathing, blueprint validation) + `vitest` & `fast-check` PBT tests | Implemented & tested |
-| `power/` | Portable Kiro Power (`flow-defense-power`) bundling `summon-defense-app` skill, starter template, and a zero-dependency stdio MCP server (`validate_world_blueprint`, `analyze_wave_balance`, `inspect_app_contract`) | Implemented & self-tested |
-| `.kiro/` | Tracked Kiro `steering/` and `hooks/` rules (`.kiro/specs/` is intentionally left for native Kiro IDE spec runs) | Configured & tracked |
-| `apps/crypt-warden` | App #1 -- Gothic graveyard tower defense (`DESIGN.md` + validated 5-wave `blueprint.json` + Canvas 2D battlefield, HUD, and WebAudio SFX) | Playable game |
-| `apps/ddos-bastion` | App #2 -- 3 AM Cloud NOC DDoS mitigation simulator (`DESIGN.md` + validated 5-wave `blueprint.json` + Canvas 2D battlefield, HUD, and WebAudio SFX) | Playable game |
+| `packages/flow-defense-core` | Zero-DOM TypeScript simulation kernel (`createSimulation`, `applyCommand`, `stepSimulation`, orthogonal pathing, blueprint validation) + `vitest` & `fast-check` PBT tests | Tested (`2` files, `9` tests; every source file `<= 250` lines, zero DOM/domain words) |
+| `power/` | Portable Kiro Power (`flow-defense-power`) bundling the `summon-defense-app` skill, starter template, and zero-dependency stdio MCP server (`validate_world_blueprint`, `analyze_wave_balance`, `inspect_app_contract`) | Self-tested (`node power/scripts/self-test.mjs`) |
+| `.kiro/` | Tracked Kiro `steering/`, `hooks/`, and completed native Specs (`.kiro/specs/flow-defense-apps-completion/`) | Configured, completed, & tracked in Git |
+| `apps/crypt-warden` | **World #1** -- Gothic graveyard tower defense (`11` bespoke spooky-cute transparent PNGs + Kiro guardian spirit, Canvas 2D renderer, WebAudio SFX, Live Blueprint Lab, Boss Demo) | Playable & verified (`0` shared UI files) |
+| `apps/ddos-bastion` | **World #2** -- 3 AM Cloud NOC defense (`11` cyber-cute Kiro NOC PNGs, route `COV` topology probe, Live Blueprint Lab, Boss Demo, 3 AM SRE Postmortem `.md` exporter) | Playable & verified (`0` shared UI files) |
+| `portal/` + `scripts/` | Static Dual-World Showcase Portal bundling `/` + `./crypt-warden/` + `./ddos-bastion/` into `dist-site/` | Built (`pnpm build:site`) & verified (`HTTP 200`, zero 404s) |
 
-## Prerequisites
+## Quick Start & Commands
 
-- Node.js `>= 22` (tested on Node `24`)
-- `pnpm` `10.x`
-
-## Quick Start
+**Prerequisites**: Node.js `>= 22` (tested on Node `24`) + `pnpm` `10.x`.
 
 ```bash
 pnpm install
-pnpm check
+pnpm check         # Typecheck (4 configs) + core/app/power tests + blueprint validation + builds
+pnpm build:site    # Build both apps and assemble dist-site/ (portal + ./crypt-warden/ + ./ddos-bastion/)
+pnpm preview:site  # Launch unified Showcase Portal at http://localhost:4175
 ```
 
-Commands:
+Individual developer workflows:
 
 ```bash
-pnpm check                # Full gate: typecheck, core + app + power tests, blueprint validation, builds
-pnpm test:core            # Run @kiroween/flow-defense-core unit & fast-check PBT tests
-pnpm test:apps            # Run app smoke, layout, and game tests against both Blueprints
+pnpm test:core            # Core unit + fast-check property tests
+pnpm test:apps            # Smoke, layout/pointer PBT, kernel-purity, Boss Demo & SRE Postmortem tests
 pnpm test:power           # Validate power/plugin.json, mcp.json, SKILL.md & stdio MCP tools
-pnpm validate:blueprints  # Validate grid connectivity & wave balance for both apps
-pnpm dev:crypt            # Crypt Warden dev server at http://localhost:5173
-pnpm dev:bastion          # DDoS Bastion dev server at http://localhost:5174
-pnpm preview:crypt        # Serve the built Crypt Warden at http://localhost:4173 (run pnpm build first)
-pnpm preview:bastion      # Serve the built DDoS Bastion at http://localhost:4174 (run pnpm build first)
+pnpm validate:blueprints  # Validate grid connectivity & wave pressure balance for both blueprints
+pnpm dev:crypt            # Crypt Warden Vite dev server at http://localhost:5173
+pnpm dev:bastion          # DDoS Bastion Vite dev server at http://localhost:5174
+pnpm preview:crypt        # Serve built Crypt Warden at http://localhost:4173
+pnpm preview:bastion      # Serve built DDoS Bastion at http://localhost:4174
 ```
 
-## The Games
+## Two Completely Different Worlds
 
-Both apps load straight into a playable 14x9 battlefield. They need no login, backend, or external assets, and they play five waves from a validated Blueprint. All simulation runs in `@kiroween/flow-defense-core`. The apps only draw the state and send commands.
+| Feature | World #1: **Crypt Warden** | World #2: **DDoS Bastion // NOC-03** |
+| --- | --- | --- |
+| **Genre / Theme** | Gothic Midnight Graveyard Vigil | 3 AM Cloud Infrastructure NOC Defense |
+| **Economy / Integrity** | `Soul` & `Crypt Ward` (`20`) | `Compute` & `SLA %` (`100`) |
+| **Defense Units** | Sanctum Lantern, Frost Obelisk, Silver Ballista, Alchemical Mortar | Edge CDN Cache (`CDN`), Token Bucket Limiter (`LIM`), WAF Engine (`WAF`), Elastic Pool (`POOL`) |
+| **Threat Waves & Boss** | Crypt Crawler, Mist Wraith, Bone Juggernaut, Necromancer Lich | Bot Scraper Swarm, Cache Stampede, SQLi Payload, SYN Flood Tsunami |
+| **Bespoke Visuals** | 11 spooky-cute transparent PNGs + spectral mist + Kiro shrine ward | 11 cyber-cute NOC PNGs + live packet-dash link traces + dual Kiro origin pods |
+| **Signature Tooling** | Next-Wave Intel bar + `WEAK!`/`RESIST` callouts + Live Blueprint Lab | Route `COV` probe + `WEAK!`/`RESIST` + 3 AM SRE Postmortem & `Copy Postmortem (.md)` |
 
-### Crypt Warden
+### Crypt Warden -- Boss Wave 5 Combat
 
-A gothic graveyard vigil. Place sanctified towers (Sanctum Lantern, Frost Obelisk, Silver Ballista, Alchemical Mortar) to stop the undead before they breach the Crypt Ward. Soul is the currency.
+![Crypt Warden Boss Wave 5 Demo](docs/screenshots/crypt-warden.png)
 
-- **Hotkeys**: `[1]`-`[4]` arm the matching tower for placement. `Escape` clears the armed tower and the selection.
-- **Start a wave**: `Start Vigil Wave`.
-- **Targeting modes**: `first`, `strongest`, `closest`, set per tower in the inspector.
-- **Upgrades**: `Empower` raises a selected tower one level at the Kernel's upgrade cost, up to its maximum level.
-- **Selling**: `Dismantle` refunds 70% of the Soul invested in the tower, rounded down.
-- **Speeds**: `1x`, `2x`, `Pause`.
-- **Mute toggle**: top bar, `sound on` / `muted`. Sound is synthesized with WebAudio and starts after your first click or key press.
-- **Run_Overlay**: when the run ends, a `Victory` or `Defeat` overlay shows the score, Crypt Ward, waves cleared, and eliminations, with `Keep Vigil Again` to restart.
+### DDoS Bastion -- Boss Wave 5 Combat
 
-### DDoS Bastion
+![DDoS Bastion Boss Wave 5 Demo](docs/screenshots/ddos-bastion.png)
 
-A 3 AM cloud NOC. Deploy Edge CDN Cache (`CDN`), Token Bucket Limiter (`LIM`), WAF Rule Engine (`WAF`), and Elastic Worker Pool (`POOL`) against traffic surges before the SLA collapses. Compute is the currency.
+## Judge Interactive Highlights (No Login Required)
 
-- **Hotkeys**: `[1]`-`[4]` arm the matching device for placement. `Escape` clears the armed device and the selection.
-- **Start a wave**: `TRIGGER TRAFFIC SURGE`.
-- **Targeting modes**: `first`, `strongest`, `closest`, set per device in the telemetry inspector.
-- **Upgrades**: `Upgrade` raises a selected device one level at the Kernel's upgrade cost, up to its maximum level.
-- **Selling**: `Decommission` refunds 70% of the Compute invested in the device, rounded down.
-- **Speeds**: `1x`, `2x`, `HALT`.
-- **Mute toggle**: top bar, `sound on` / `muted`. Sound is synthesized with WebAudio and starts after your first click or key press.
-- **Run_Overlay**: when the run ends, an `INCIDENT RESOLVED` or `SLA BREACHED` overlay shows the score, SLA, waves cleared, and eliminations, with `RETRY INCIDENT` to restart.
+1. **Try Boss Wave 5 in 1 Click**: Click **`Blueprint`** in either game's top bar and choose **`Play Boss Wave 5 Demo`**. It loads a validated showcase Blueprint, deploys all four defense types on valid tactical cells, and immediately starts combat against the **Necromancer Lich** or **SYN Flood Tsunami**.
+2. **Edit Live Blueprint JSON**: Inside **`Blueprint`**, tweak `startingBudget`, enemy speed, tower damage, or wave spawns live. Every keystroke runs `@kiroween/flow-defense-core` `validateBlueprint()`; invalid edits block submission with exact issue paths, and **`Validate & Apply`** hot-reloads the running game without restarting the server.
+3. **Read the Battlefield**: Check the bottom **Next-Wave Intel** bar for upcoming wave composition, sprite previews, and `Weak:` / `Res:` damage-tag counters, and watch live **hit-flash**, **reduced-motion-safe breach shake**, and **`WEAK!` / `RESIST`** callouts during engagements.
+4. **Export a 3 AM SRE Postmortem**: Finish any run in **DDoS Bastion** to get a generated incident postmortem (`INC-XXXX`, PagerDuty SLA summary, MTTM, Compute invested, MVP appliance) with 1-click **`Copy Postmortem (.md)`**.
 
-Visuals and sound are checked by hand with [`docs/MANUAL_QA.md`](./docs/MANUAL_QA.md).
+Visuals, responsive layouts (`1280x720` & `1024x768`), and manual sound checks are tracked in [`docs/MANUAL_QA.md`](./docs/MANUAL_QA.md).
 
-## Installing the Kiro Power Locally
+## Installing & Reusing the Kiro Power
 
-1. Open this repository in **Kiro IDE**.
+1. Open this repository in **Kiro IDE** (`.kiro/steering/*.md`, `.kiro/hooks/*.json`, and `.kiro/specs/` load automatically).
 2. Open the **Powers** panel -> **Add Custom Power** -> **Import power from a folder** and select `./power`.
-3. Follow `docs/KIRO_PLAYBOOK.md` to summon or extend the Canvas 2D battlefields and WebAudio SFX for `apps/crypt-warden` and `apps/ddos-bastion` via native Kiro Specs.
+3. See [`docs/KIRO_PLAYBOOK.md`](./docs/KIRO_PLAYBOOK.md) for the exact Kiro Spec prompts used to summon decoupled worlds onto `@kiroween/flow-defense-core`.
 
 ## License
 

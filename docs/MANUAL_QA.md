@@ -28,6 +28,8 @@ Setup: run `pnpm dev:crypt` (`http://localhost:5173`) or `pnpm dev:bastion` (`ht
 | 18 | Click `Keep Vigil Again` | The run resets to wave 1 with starting Soul and Crypt Ward, and the overlay closes. | |
 | 19 | Resize the window to 1024 px wide | Secondary labels hide cleanly, and the top bar wraps only if needed. All top-bar controls and the battlefield stay visible and unclipped, and the page does not scroll horizontally. | |
 | 20 | Use a browser zoom or a high-DPI display | The canvas stays crisp, with no stretched or blurry drawing. | |
+| 21 | Inspect the bottom Next-Wave Intel strip & hit feedback | The bottom bar displays upcoming/active wave title, enemy sprites, counts, and `Weak:`/`Res:` badges; tower hits flash sprites (~90 ms) and show throttled `WEAK!` / `RESIST` callouts. | |
+| 22 | Click `Blueprint` in the top bar | Native Blueprint Lab modal opens with live JSON validation; invalid JSON disables `Validate & Apply`; `Play Boss Wave 5 Demo` deploys 4 Sanctum Arms and starts Boss combat immediately. | |
 
 ## DDoS Bastion
 
@@ -52,8 +54,9 @@ Setup: run `pnpm dev:crypt` (`http://localhost:5173`) or `pnpm dev:bastion` (`ht
 | 17 | Clear all five waves | The Run_Overlay shows `INCIDENT RESOLVED`, score, SLA, waves cleared, and eliminations. | |
 | 18 | Let SLA % reach 0 | The Run_Overlay shows `SLA BREACHED`. | |
 | 19 | Click `RETRY INCIDENT` | The run resets to wave 1 with starting Compute and SLA, and the overlay closes. | |
-| 20 | Resize the window to 1024 px wide | The top bar wraps and secondary labels hide. The battlefield stays fully visible, and the page does not scroll. | |
+| 20 | Resize the window to 1024 px wide | Secondary labels hide cleanly, and the top bar wraps only if needed. All top-bar controls and the battlefield stay visible and unclipped, and the page does not scroll horizontally. | |
 | 21 | Use a browser zoom or a high-DPI display | The canvas stays crisp, with no stretched or blurry drawing. | |
+| 22 | Inspect Next-Wave Intel, Blueprint Lab & SRE Postmortem | Next-Wave Intel displays anomaly sprites and `Weak:`/`Res:` tags; `Blueprint` validates live JSON (`Validate & Apply` hot-reloads Compute, `Play Boss Wave 5 Demo` triggers SYN Tsunami); finished runs show INC-ID, MTTM, MVP appliance, and working `Copy Postmortem (.md)`. | |
 
 ## Both apps
 
@@ -62,3 +65,4 @@ Setup: run `pnpm dev:crypt` (`http://localhost:5173`) or `pnpm dev:bastion` (`ht
 | 1 | Open the browser console during a full run | No errors or warnings. | |
 | 2 | Switch to another tab during a wave, then return | The game resumes without a large time jump (a single frame advances at most a capped delta). | |
 | 3 | Run `pnpm build`, then `pnpm preview:crypt` (`http://localhost:4173`) and `pnpm preview:bastion` (`http://localhost:4174`) | Both production builds load and play the same as the dev servers. | |
+| 4 | Run `pnpm build:site`, then `pnpm preview:site` (`http://localhost:4175`) | Unified Showcase Portal loads with zero 404s, working `./crypt-warden/` and `./ddos-bastion/` links, `Copy Kiro Prompt` feedback, and zero horizontal scroll at 1280x720 and 1024x768. | |

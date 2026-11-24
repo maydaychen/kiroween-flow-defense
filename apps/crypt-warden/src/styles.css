@@ -44,9 +44,9 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: var(--space-md);
+  gap: 10px;
   height: var(--topbar-h);
-  padding: 0 var(--space-md);
+  padding: 0 12px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-stone);
   min-width: 0;
@@ -103,7 +103,8 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
 .seg button:last-child { border-right: 0; }
 .seg button[aria-checked="true"], .seg button[aria-pressed="true"] { background: var(--accent-lantern); color: var(--bg-canvas); }
 
-.mute {
+.mute,
+.studio-btn {
   border: 1px solid var(--border-stone);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -114,6 +115,8 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
   white-space: nowrap;
 }
 
+.studio-btn { border-color: rgba(139, 92, 246, 0.65); color: #d8b4fe; }
+.studio-btn:hover { background: rgba(139, 92, 246, 0.16); }
 .mute[aria-pressed="true"] { color: var(--danger-blood); }
 
 .start {
@@ -130,11 +133,25 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
 
 .start:disabled { background: transparent; color: var(--text-ash); border-color: var(--border-stone); cursor: not-allowed; }
 
-/* ---------- stage ---------- */
+/* ---------- stage & wave intel ---------- */
 
-.stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
 
-.stage canvas {
+.canvas-wrap {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.canvas-wrap canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -143,6 +160,48 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
   touch-action: none;
   cursor: crosshair;
 }
+
+.intel-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 36px;
+  padding: 5px 12px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-stone);
+  font-size: 11px;
+  overflow: hidden;
+}
+
+.intel-head { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.intel-tag {
+  font-family: var(--font-telemetry);
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--accent-lantern);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.intel-tag.active { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+.intel-tag.cleared { background: rgba(45, 212, 191, 0.16); color: var(--accent-spectral); border-color: rgba(45, 212, 191, 0.35); }
+.intel-title { color: var(--text-ash); font-weight: 600; }
+
+.intel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-stone);
+  white-space: nowrap;
+}
+.intel-icon { width: 20px; height: 20px; object-fit: contain; display: block; }
+.intel-name { font-weight: 600; color: var(--text-parchment); }
+.intel-weak { font-family: var(--font-telemetry); color: var(--accent-lantern); }
+.intel-res { font-family: var(--font-telemetry); color: var(--text-ash); }
 
 .banner {
   position: absolute;
@@ -364,5 +423,83 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
 
 @media (max-width: 1279px) {
   .topbar { flex-wrap: wrap; height: auto; row-gap: 8px; padding: 8px var(--space-md); }
-  .secondary-label { display: none; }
+  .secondary-label,
+  .intel-title { display: none; }
 }
+
+/* ---------- live blueprint lab modal ---------- */
+
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop {
+  background: rgba(5, 7, 10, 0.78);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.studio-modal {
+  margin: auto;
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(86vh, 720px);
+  padding: 16px;
+  border: 1px solid rgba(139, 92, 246, 0.55);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--text-parchment);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.68);
+}
+
+dialog.studio-modal[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.studio-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.studio-title { margin: 0; font-family: var(--font-display); font-size: 20px; color: var(--accent-lantern); }
+.studio-sub { margin: 2px 0 0; font-size: 12px; color: var(--text-ash); }
+.studio-close {
+  border: 1px solid var(--border-stone);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  padding: 5px 10px;
+  font-family: var(--font-telemetry);
+  font-size: 12px;
+}
+
+.studio-editor {
+  width: 100%;
+  min-height: 320px;
+  flex: 1 1 auto;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border-stone);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  color: var(--text-parchment);
+  font-family: var(--font-telemetry);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.studio-status {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-telemetry);
+  font-size: 12px;
+}
+.studio-status.valid { background: rgba(45, 212, 191, 0.14); border: 1px solid rgba(45, 212, 191, 0.4); color: var(--accent-spectral); }
+.studio-status.invalid { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; }
+
+.studio-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.studio-actions button {
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-stone);
+  background: var(--bg-elevated);
+  font-family: var(--font-telemetry);
+  font-size: 12px;
+  font-weight: 700;
+}
+.studio-actions .studio-boss { border-color: rgba(139, 92, 246, 0.7); background: rgba(139, 92, 246, 0.18); color: #e9d5ff; }
+.studio-actions .studio-apply { border-color: var(--accent-lantern); background: var(--accent-lantern); color: var(--bg-canvas); }
+.studio-actions .studio-apply:disabled { opacity: 0.45; cursor: not-allowed; }

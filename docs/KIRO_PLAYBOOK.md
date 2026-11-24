@@ -1,3 +1,9 @@
+# Kiro.app Playbook & Spec Evidence (`KIRO_PLAYBOOK.md`)
+
+> **Judge Summary (Completed Workflow)**: All native Kiro Spec stages (`requirements.md` -> `design.md` -> `tasks.md`) have been completed in [`.kiro/specs/flow-defense-apps-completion/`](../.kiro/specs/flow-defense-apps-completion/), alongside active `.kiro/steering/*.md` guardrails, `.kiro/hooks/*.json` automations, and the custom `./power` MCP bundle. Both decoupled apps (`apps/crypt-warden` and `apps/ddos-bastion`) plus the unified showcase portal (`pnpm build:site`) are built, tested, and verified end-to-end. The Chinese playbook and verbatim English Kiro Spec prompts below are preserved for full reproducibility.
+
+---
+
 # Kiro.app 实操与冲刺手册 (`KIRO_PLAYBOOK.md`)
 
 本手册用于在 **Kiro.app** 中一键接入本仓库内置的 `flow-defense-power`，并通过 Kiro 原生 **Spec-Driven Development** 为两个子应用生成完整可玩的 Canvas 2D 游戏界面与 WebAudio 音效，同时在 `.kiro/specs/` 下留下真实参赛开发痕迹。
@@ -61,14 +67,11 @@ Requirements:
 
 ---
 
-## 三、最后两周节奏建议与交卷清单
+## 三、可复现的交付检查与静态打包说明
 
-1. **第 1--4 天**：在 `Kiro.app` 跑通 Spec #1 生成 `apps/crypt-warden` 完整可玩版本，并在浏览器实测 5 波次平衡性（必要时用 MCP `analyze_wave_balance` 微调 `blueprint.json`）。
-2. **第 5--8 天**：在 `Kiro.app` 跑通 Spec #2 生成 `apps/ddos-bastion` 完整可玩版本，突出和 `crypt-warden` 的风格与受众反差（ToC 游戏 vs ToB SRE 演练）。
-3. **第 9--11 天**：将两个应用的 `dist/` 分别部署到免费静态托管（如 GitHub Pages 子路径或 Cloudflare Pages / Netlify），确保评委免登录点开即玩；录制 `< 3` 分钟 YouTube 英文演示视频（前 45 秒讲骨架 + Power + PBT，中间 70 秒演 `Crypt Warden`，最后 55 秒切入 `DDoS Bastion`）。
-4. **第 12--14 天**：补充一篇英文构建复盘博客与以 `#KiroweenHackathon26` 开头的社交动态，并在 **2026-12-02 04:00（北京时间）前**记得申领 4,000 Kiro credits。
-5. **交卷前自查**：
-   - `LICENSE` 已被 GitHub 右上角 About 栏识别；
-   - `.kiro/`（包含 `steering/`、`hooks/`、`specs/`）完整提交在 GitHub 公开仓库根目录，**未出现在 `.gitignore` 中**；
-   - `apps/crypt-warden` 与 `apps/ddos-bastion` 两个独立文件夹均可通过 `pnpm check` 与线上访问测试；
-   - **2026-12-05 06:00（北京时间）前**在 Devpost 提交表单（选 `Skeleton Crew` 主赛道，顺手勾选 `Bonus Blog`、`Social Blitz`、`Best Demo`；如符合条件可勾选 `Best Startup Project`）。
+1. **已完成的 Spec 与双端构建**：`.kiro/specs/flow-defense-apps-completion/` 已包含完整的双端需求、设计与任务清单；`apps/crypt-warden` 与 `apps/ddos-bastion` 均已在保持零跨应用 UI 共享的前提下接入 Canvas 2D、WebAudio、22 张 bespoke 透明图标、`Live Blueprint Lab`、`Boss Wave 5 Demo` 与 SRE 复盘导出。
+2. **一键打包统一部署产物（`dist-site/`）**：运行 `pnpm check && pnpm build:site`，即可在仓库根目录生成包含展示门户（`/`）、`./crypt-warden/` 与 `./ddos-bastion/`（附 `.nojekyll`）的统一静态站点目录，可直接部署至 GitHub Pages、Cloudflare Pages 或 Netlify。
+3. **最终提交流程（人工操作）**：
+   - 在 **2026-12-02 04:00（北京时间）前** 申领 Kiro credits（如适用）；
+   - 确认 GitHub 公开仓库根目录完整保留 `.kiro/`（包含 `steering/`、`hooks/`、`specs/`）与 `LICENSE`；
+   - **2026-12-05 06:00（北京时间）前** 在 Devpost 提交表单（主赛道选 `Skeleton Crew`，按需勾选 `Bonus Blog`、`Social Blitz`、`Best Demo`）。

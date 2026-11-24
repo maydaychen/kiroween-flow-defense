@@ -13,15 +13,30 @@ import {
 } from "./game";
 import { drawBlocked, drawCore, drawNode, drawRune, drawThreat } from "./sprites";
 import { COLORS, FIELD, FONTS, rgba, towerColor } from "./theme";
-import { cellKey, sampleRoutePosition } from "@kiroween/flow-defense-core";
+import { cellKey, sampleRoutePosition, type SimulationEvent } from "@kiroween/flow-defense-core";
 
 export interface Renderer {
   readonly layout: Layout;
+  observe(events: readonly SimulationEvent[], view: GameView, nowMs: number): void;
   render(view: GameView, nowMs: number): void;
+  reset(): void;
 }
 
 const MIST_PER_ROUTE = 6;
 const MIST_CYCLE_MS = 14000;
+const HIT_FLASH_MS = 90;
+const SHAKE_MS = 180;
+const CALLOUT_MS = 750;
+const CALLOUT_THROTTLE_MS = 650;
+const MAX_CALLOUTS = 24;
+
+interface Callout {
+  x: number;
+  y: number;
+  text: string;
+  kind: "weak" | "resist";
+  bornMs: number;
+}
 
 function hashId(id: string): number {
   let h = 0;
@@ -222,7 +237,7 @@ function drawBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
   ctx.fillRect(x, y, w * Math.min(1, Math.max(0, frac)), h);
 }
 
-function drawThreats(f: Frame): void {
+function drawThreats(f: Frame, hitFlashUntil: ReadonlyMap<string, number>): void {
   const { ctx, l, view, t } = f;
   const bpMax = view.maxSlowMs;
   for (const th of view.sim.threats) {
@@ -236,7 +251,13 @@ function drawThreats(f: Frame): void {
       ctx.fillStyle = g;
       ctx.fillRect(px - l.cellSize, py - l.cellSize, l.cellSize * 2, l.cellSize * 2);
     }
+    const flashing = (hitFlashUntil.get(th.id) ?? 0) > t;
+    if (flashing) {
+      ctx.save();
+      ctx.filter = "brightness(2.3) saturate(0.2)";
+    }
     drawThreat(ctx, th.blueprintId, px, py, l.cellSize, t, hashId(th.id));
+    if (flashing) ctx.restore();
     const bw = l.cellSize * 0.7;
     const bx = px - bw / 2;
     const by = py - l.cellSize * 0.58;
@@ -284,12 +305,88 @@ function drawEffects(f: Frame): void {
   }
 }
 
+function drawCallouts(f: Frame, callouts: readonly Callout[]): void {
+  const { ctx, l, t } = f;
+  if (callouts.length === 0) return;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3;
+  ctx.font = `700 ${Math.max(10, Math.round(l.cellSize * 0.24))}px ${FONTS.telemetry}`;
+  for (const c of callouts) {
+    const age = t - c.bornMs;
+    if (age < 0 || age >= CALLOUT_MS) continue;
+    const alpha = age < 450 ? 1 : 1 - (age - 450) / (CALLOUT_MS - 450);
+    const px = l.offsetX + c.x * l.cellSize;
+    const py = l.offsetY + (c.y - 0.68 - (age / CALLOUT_MS) * 0.45) * l.cellSize;
+    const fg = c.kind === "weak" ? COLORS.accentLantern : COLORS.textAsh;
+    ctx.strokeStyle = rgba(COLORS.bgCanvas, 0.92 * alpha);
+    ctx.strokeText(c.text, px, py);
+    ctx.fillStyle = rgba(fg, alpha);
+    ctx.fillText(c.text, px, py);
+  }
+  ctx.restore();
+}
+
 export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement): Renderer {
   const ctx = canvas.getContext("2d");
   let cw = -1;
   let ch = -1;
   let cdpr = -1;
   let layout: Layout = { cellSize: 0, offsetX: 0, offsetY: 0 };
+  const hitFlashUntil = new Map<string, number>();
+  const threatKindById = new Map<string, string>();
+  const calloutCooldown = new Map<string, number>();
+  const callouts: Callout[] = [];
+  let shakeStartMs = 0;
+  let shakeUntilMs = 0;
+
+  function observe(events: readonly SimulationEvent[], view: GameView, nowMs: number): void {
+    for (const th of view.sim.threats) threatKindById.set(th.id, th.blueprintId);
+    for (const ev of events) {
+      if (ev.type === "threat_spawned" || ev.type === "threat_eliminated") {
+        threatKindById.set(ev.threatId, ev.blueprintId);
+      } else if (ev.type === "node_fired") {
+        hitFlashUntil.set(ev.targetId, nowMs + HIT_FLASH_MS);
+        const kindId = threatKindById.get(ev.targetId);
+        const tb = kindId ? view.sim.blueprint.threatTypes.find((tt) => tt.id === kindId) : undefined;
+        const tagKind =
+          tb?.weakTag === ev.damageTag ? "weak" : tb?.resistTag === ev.damageTag ? "resist" : null;
+        if (tagKind) {
+          const key = `${ev.targetId}:${tagKind}`;
+          if ((calloutCooldown.get(key) ?? 0) <= nowMs) {
+            calloutCooldown.set(key, nowMs + CALLOUT_THROTTLE_MS);
+            callouts.push({
+              x: ev.targetX,
+              y: ev.targetY,
+              text: tagKind === "weak" ? "WEAK!" : "RESIST",
+              kind: tagKind,
+              bornMs: nowMs
+            });
+            if (callouts.length > MAX_CALLOUTS) callouts.shift();
+          }
+        }
+      } else if (ev.type === "threat_leaked") {
+        shakeStartMs = nowMs;
+        shakeUntilMs = nowMs + SHAKE_MS;
+      }
+    }
+    while (callouts[0] && nowMs - callouts[0].bornMs >= CALLOUT_MS) callouts.shift();
+    for (const [id, until] of hitFlashUntil) if (until <= nowMs) hitFlashUntil.delete(id);
+    for (const [key, until] of calloutCooldown) if (until <= nowMs) calloutCooldown.delete(key);
+    const alive = new Set(view.sim.threats.map((th) => th.id));
+    for (const id of threatKindById.keys()) if (!alive.has(id)) threatKindById.delete(id);
+  }
+
+  function reset(): void {
+    hitFlashUntil.clear();
+    threatKindById.clear();
+    calloutCooldown.clear();
+    callouts.length = 0;
+    shakeStartMs = 0;
+    shakeUntilMs = 0;
+  }
 
   function render(view: GameView, nowMs: number): void {
     if (!ctx) return;
@@ -309,7 +406,18 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = COLORS.bgCanvas;
+    ctx.fillRect(0, 0, w, h);
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    if (!reducedMotion && nowMs < shakeUntilMs && shakeUntilMs > shakeStartMs) {
+      const progress = (nowMs - shakeStartMs) / (shakeUntilMs - shakeStartMs);
+      const amp = (1 - Math.min(1, Math.max(0, progress))) * 4.5;
+      const dx = Math.sin(nowMs * 0.14) * amp;
+      const dy = Math.cos(nowMs * 0.19) * amp;
+      ctx.setTransform(dpr, 0, 0, dpr, dx * dpr, dy * dpr);
+    }
     const f: Frame = { ctx, l: layout, view, t: nowMs };
     drawBackdrop(f, w, h);
     drawRoutes(f);
@@ -319,14 +427,17 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     drawWards(f);
     drawNodes(f);
     drawPreview(f);
-    drawThreats(f);
+    drawThreats(f, hitFlashUntil);
     drawEffects(f);
+    drawCallouts(f, callouts);
   }
 
   return {
     get layout(): Layout {
       return layout;
     },
-    render
+    observe,
+    render,
+    reset
   };
 }

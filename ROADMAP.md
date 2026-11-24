@@ -12,6 +12,10 @@
 
 ## 最近完成
 
+- `2026-11-24 11:26` 完成三大评审加分项收官打磨（零修改 `packages/flow-defense-core/` 与 `apps/*/src/game.ts`，保持双端 UI 零共享）：
+  - **Tier 1**：修复 Codex Round 2 遗留的 2 项 P2（`main.ts` 组合键松开残留 `pendingCell` 防护与 `blur` 清理、`docs/MANUAL_QA.md` 1024px 描述对齐），重写面向评委的英文首屏 `README.md`（修正 `.kiro/specs/` 过时表述并嵌入 3 张实测截图）及补充 `docs/KIRO_PLAYBOOK.md` 英文完成态摘要；
+  - **Tier 2**：在双端 `.stage` 底部接入 `Next-Wave Intel` 波次情报条（含 `20x20` 怪物缩略图与 `Weak:` / `Res:` 克制标签），在双端 `renderer.ts`（`observe` / `reset`）实现 `90ms` 受击闪白、`180ms` 漏怪微震（遵循 `prefers-reduced-motion`）与节流 `WEAK!` / `RESIST` 浮动提示；为 `DDoS Bastion` 新增 `postmortem.ts`（3 AM SRE 复盘统计 + `Copy Postmortem (.md)`）、为 `Crypt Warden` 结算页补充坚守时长与 MVP 防御塔，并在双端新增 1 键 `Play Boss Wave 5 Demo` 演示入口；
+  - **Tier 3**：双端接入原生 `<dialog>` 模态框 `Live Blueprint Lab`（实时 `validateBlueprint()` 检查、`Validate & Apply` 单 RAF 热重载、键盘快捷键隔离），并新增统一展示入口 `portal/`、`scripts/build-site.mjs`、`scripts/preview-site.mjs`（`pnpm build:site` 生成 `dist-site/`，已纳入 `.gitignore`）及单元测试 `tests/apps/enhancements.test.ts`。
 - `2026-11-24 08:09` 使用本机 `codex` 内置 `image_generation` 为 `apps/ddos-bastion` 生成全套 **11 张** 赛博萌系 × Kiro 幽灵灵感 `256x256` RGBA 透明 PNG 图标（顶栏 SRE 耳机小幽灵徽标与 Favicon、双源站守护灵舱、锁止交换机、4 类防线组件及 4 类异常流量魔灵），接入画布、协议标签叠加层与右侧面板并保留原矢量兜底。
 - `2026-11-24 01:50` 融入 Kiro 小幽灵视觉灵感：新增手绘哥特风守护灵图标 `brand-spirit.png`（顶栏标题徽标 + 页面 Favicon）并升级 `prop-crypt-ward.png` 为“古石结界环护佑 Kiro 风小幽灵圣晶”形象。
 - `2026-11-24 01:41` 使用本机 `codex` 内置 `image_generation` 为 `apps/crypt-warden` 生成 10 张暗黑可爱风（Spooky-Cute）`256x256` RGBA 透明 PNG 图标（4 座防御塔、4 种亡灵怪、墓碑与结界核心），保留原程序化矢量兜底并在画布、侧栏卡片与页面图标生效。
@@ -25,6 +29,13 @@
 
 ## 最近验证
 
+- `2026-11-24 11:26` 全量检查与统一展示站点真实浏览器端到端验证通过：
+  - `pnpm check && pnpm build:site` 退出码 `0`：4 套 TypeScript 检查 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 65 用例，含新增 `tests/apps/enhancements.test.ts` 的 Boss Demo 与 SRE Postmortem 5 用例）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配全部通过；双端所有 `.ts` 源码均 `<= 500` 行；
+  - `http://localhost:4175/`（`pnpm preview:site`）真实浏览器全链路验收通过：
+    - Portal `/`：`1280x720` 与 `1024x768` 零横向溢出、0 控制台/网络/404 报错（7/7 本地资源 `200`）、`Copy Kiro Prompt` 更新为 `Copied Prompt!`；
+    - `/crypt-warden/`：`1280x720` 单行顶栏（52px）与 `1024x768` 零裁切换行（88.5px）、`.intel-bar` 显示图标与 `Weak:`/`Res:`、`Blueprint` 非法 JSON 禁用应用 / 合法 JSON 热重载（`Soul 500`）、`Boss Wave 5 Demo` 4 塔就位与巫妖领主交战；
+    - `/ddos-bastion/`：`1280x720` 单行顶栏（48px）与 `1024x768` 零裁切换行（84.4px）、`Blueprint` 非法 JSON 禁用 / 合法 JSON 热重载（`Compute 420`）、`Boss Wave 5 Demo` 4 组件与 SYN Tsunami 交战（可见受击闪白、`WEAK!` 与 `RESIST` 提示）、`2x` 结算显示 `INC-8735 // 3AM SRE POSTMORTEM` 与 MVP 组件，点击 `Copy Postmortem (.md)` 显示 `Copied .md!`；
+  - 已保存实测截图至 `docs/screenshots/{portal,crypt-warden,ddos-bastion}.png` 并关闭临时预览后台服务，释放 4175 端口（物理扬声器音频播放与 Devpost 视频/公开部署由人工后续执行）。
 - `2026-11-24 08:09` `apps/ddos-bastion` 11 张透明图标接入后全量复检与实测通过：
   - 全部 11 张 `256x256` RGBA PNG 均通过 `sips` 与 Swift Alpha 校验（`63K`--`101K`，真实透明背景，无文字或棋盘底）；
   - `pnpm check` 全量通过（退出码 `0`）：`typecheck` 4 套配置 0 错误、`pnpm test:core` 2 文件 / 9 用例、`pnpm test:apps` 4 文件 / 60 用例、`pnpm test:power` 与 `pnpm validate:blueprints` 通过、`pnpm -r build` 全部成功，`dist/index.html` 已重写为 `./assets/brand-noc-spirit-DZ_kaj-v.png` ；
