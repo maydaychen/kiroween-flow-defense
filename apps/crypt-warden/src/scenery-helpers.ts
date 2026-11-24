@@ -1,8 +1,82 @@
-import { cellKey, type GridPoint } from "@kiroween/flow-defense-core";
+import { cellKey, type GridMap, type GridPoint } from "@kiroween/flow-defense-core";
 import { rgba } from "./theme";
 
 type Ctx = CanvasRenderingContext2D;
-type Routes = readonly (readonly GridPoint[])[];
+export type Routes = readonly (readonly GridPoint[])[];
+
+/** Off-path scenery sprite kinds. Declared here (not in sprite-assets) so the planner stays free of asset imports. */
+export type SceneryPropKind = "tree" | "pumpkin" | "ruin" | "boulders";
+
+export interface PropPlacement {
+  /** Grid cell the prop belongs to. */
+  x: number;
+  y: number;
+  kind: SceneryPropKind;
+  /** Sprite size as a fraction of the cell, 0.76..0.94. */
+  scale: number;
+  /** Sub-cell jitter in cell units, within +/-0.06. */
+  jx: number;
+  jy: number;
+  flip: boolean;
+}
+
+/** Low-profile props only: tall trees and ruins must never hide the lane next to them. */
+const ROADSIDE_KINDS: readonly SceneryPropKind[] = ["pumpkin", "boulders"];
+const FRAME_KINDS: readonly SceneryPropKind[] = ["tree", "ruin"];
+const ALL_KINDS: readonly SceneryPropKind[] = ["tree", "pumpkin", "ruin", "boulders"];
+const ROADSIDE_FILL = 0.52;
+const OPEN_FILL = 0.78;
+const MAX_CELLS = 1_000_000;
+
+function pick(pool: readonly SceneryPropKind[], u: number, shift: number): SceneryPropKind {
+  return pool[(Math.min(pool.length - 1, Math.floor(u * pool.length)) + shift) % pool.length] as SceneryPropKind;
+}
+
+/**
+ * Deterministic off-path scenery plan, sorted by y then x (painter's order).
+ * Skips route cells, blocked cells, and `occupiedKeys`. Occupied cells are filtered after
+ * every choice is made, so occupying a cell never changes any other cell's prop.
+ */
+export function planOffPathProps(map: GridMap, routes: Routes, occupiedKeys: ReadonlySet<string>): PropPlacement[] {
+  const w = Math.floor(map.width);
+  const h = Math.floor(map.height);
+  if (!(w > 0 && h > 0 && w * h <= MAX_CELLS)) return [];
+  const road = new Set<string>();
+  for (const route of routes) for (const c of route) road.add(cellKey(c.x, c.y));
+  const blocked = new Set((map.blockedCells ?? []).map((c) => cellKey(c.x, c.y)));
+  const chosen = new Map<string, SceneryPropKind>();
+  const plan: PropPlacement[] = [];
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const key = cellKey(x, y);
+      if (road.has(key) || blocked.has(key)) continue;
+      // Chebyshev distance 1 means one of the 8 neighbours is a route cell; every other cell is >= 2.
+      let roadside = false;
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) roadside ||= road.has(cellKey(x + dx, y + dy));
+      const n = x * 97 + y * 1013;
+      if (unit(n, 1) >= (roadside ? ROADSIDE_FILL : OPEN_FILL)) continue;
+      const edgeX = x === 0 || x === w - 1;
+      const edgeY = y === 0 || y === h - 1;
+      const pool = roadside ? ROADSIDE_KINDS : (edgeX && edgeY) || ((edgeX || edgeY) && unit(n, 2) < 0.75) ? FRAME_KINDS : ALL_KINDS;
+      const u = unit(n, 3);
+      let kind = pick(pool, u, 0);
+      // Neighbour-aware variety: step to the next kind when the left or upper cell already shows this one.
+      if (kind === chosen.get(cellKey(x - 1, y)) || kind === chosen.get(cellKey(x, y - 1))) kind = pick(pool, u, 1);
+      chosen.set(key, kind);
+      if (occupiedKeys.has(key)) continue;
+      plan.push({
+        x,
+        y,
+        kind,
+        scale: 0.76 + unit(n, 4) * 0.18,
+        jx: (unit(n, 5) - 0.5) * 0.12,
+        jy: (unit(n, 6) - 0.5) * 0.12,
+        flip: (x % 2 === 1) !== (unit(n, 7) > 0.5)
+      });
+    }
+  }
+  return plan;
+}
 
 export function unit(i: number, salt: number): number {
   const s = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453;

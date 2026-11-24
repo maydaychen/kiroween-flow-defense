@@ -1,6 +1,6 @@
 import { cellKey, sampleRoutePosition, type GridMap, type GridPoint } from "@kiroween/flow-defense-core";
 import { cellCenter, type GameView, type Layout } from "./game";
-import { getGroundTile, getPathTile, getSpawnGateSprite } from "./sprite-assets";
+import { getBackdropImage, getGroundTile, getPathTile, getSpawnGateSprite } from "./sprite-assets";
 import { drawRune } from "./sprites";
 import { COLORS, FIELD, rgba } from "./theme";
 import { curb, dot, drawTile, edgeKey, glow, routeStarts, unit } from "./scenery-helpers";
@@ -11,8 +11,8 @@ type Routes = readonly (readonly GridPoint[])[];
 const MIST_PER_ROUTE = 6;
 const MIST_CYCLE_MS = 14000;
 const FIREFLY_COUNT = 14;
-/** Dark veils keep towers, beams, highlights, and range rings sharper than the textures. */
-const GROUND_VEIL = 0.36;
+/** Light nocturnal veil: the painted churchyard shows through while towers, beams, and highlights stay sharper. */
+const GROUND_VEIL = 0.24;
 const PATH_VEIL = 0.2;
 const DIRS = [[0, -1], [0, 1], [-1, 0], [1, 0]] as const;
 
@@ -35,6 +35,18 @@ function drawCached(ctx: Ctx, key: string, w: number, h: number, dpr: number, pa
   ctx.drawImage(canvas, 0, 0, w, h);
 }
 
+/** Cover-crop `img` into (x, y, w, h): uniform scale, centered, clipped, aspect ratio preserved. */
+function drawBackdropCover(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
+  const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const [dw, dh] = [img.naturalWidth * s, img.naturalHeight * s];
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  ctx.restore();
+}
+
 function sconce(ctx: Ctx, x: number, y: number, cs: number, t: number, i: number): void {
   const flicker = 0.5 + 0.5 * Math.sin(t / 120 + i * 1.9) * Math.sin(t / 310 + i * 0.7);
   ctx.save();
@@ -45,24 +57,28 @@ function sconce(ctx: Ctx, x: number, y: number, cs: number, t: number, i: number
   dot(ctx, x, y, Math.max(1.5, cs * 0.035), rgba(COLORS.accentLantern, 0.55 + 0.35 * flicker));
 }
 
-function paintGround(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, tile: HTMLImageElement | null): void {
+function paintGround(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, tile: HTMLImageElement | null, backdrop: HTMLImageElement | null): void {
   ctx.fillStyle = COLORS.bgCanvas;
   ctx.fillRect(0, 0, w, h);
   const cs = l.cellSize;
   const gw = map.width * cs;
   const gh = map.height * cs;
   ctx.fillStyle = FIELD.ground;
-  for (let y = 0; y < map.height; y += 1) {
-    for (let x = 0; x < map.width; x += 1) {
-      const px = l.offsetX + x * cs;
-      const py = l.offsetY + y * cs;
-      if (tile) drawTile(ctx, tile, px, py, cs, (x * 7 + y * 13) % 4);
-      else ctx.fillRect(px, py, cs, cs);
+  if (backdrop) drawBackdropCover(ctx, backdrop, l.offsetX, l.offsetY, gw, gh);
+  else {
+    // Tiled fallback until the painted backdrop has decoded.
+    for (let y = 0; y < map.height; y += 1) {
+      for (let x = 0; x < map.width; x += 1) {
+        const px = l.offsetX + x * cs;
+        const py = l.offsetY + y * cs;
+        if (tile) drawTile(ctx, tile, px, py, cs, (x * 7 + y * 13) % 4);
+        else ctx.fillRect(px, py, cs, cs);
+      }
     }
   }
   ctx.fillStyle = rgba(COLORS.bgCanvas, GROUND_VEIL);
   ctx.fillRect(l.offsetX, l.offsetY, gw, gh);
-  ctx.strokeStyle = rgba(COLORS.borderStone, 0.24);
+  ctx.strokeStyle = rgba(COLORS.borderStone, 0.12);
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = 0; x <= map.width; x += 1) {
@@ -97,10 +113,11 @@ function paintGround(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, ti
 
 export function drawCemeteryGround(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, t: number): void {
   const tile = getGroundTile();
+  const backdrop = getBackdropImage();
   const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a : 1;
   const blocked = (map.blockedCells ?? []).map((c) => cellKey(c.x, c.y)).join(",");
-  const key = `${w}x${h}@${dpr}:${map.width}x${map.height}:${blocked}:${tile ? 1 : 0}:${l.cellSize}:${l.offsetX}:${l.offsetY}`;
-  drawCached(ctx, key, w, h, dpr, (c) => paintGround(c, l, map, w, h, tile));
+  const key = `${w}x${h}@${dpr}:${map.width}x${map.height}:${blocked}:${tile ? 1 : 0}:${backdrop ? 1 : 0}:${l.cellSize}:${l.offsetX}:${l.offsetY}`;
+  drawCached(ctx, key, w, h, dpr, (c) => paintGround(c, l, map, w, h, tile, backdrop));
   // Flickering sconces stay live above the cached layer.
   const [gw, gh] = [map.width * l.cellSize, map.height * l.cellSize];
   [[-2, -2], [gw + 2, -2], [-2, gh + 2], [gw + 2, gh + 2]].forEach(([ox, oy], i) => {

@@ -12,6 +12,7 @@ import {
   type Layout
 } from "./game";
 import { drawConsecratedPaths, drawCemeteryGround, drawNightAtmosphere } from "./scenery";
+import { drawNodeFoundations, drawOffPathScenery } from "./scenery-props";
 import { drawBlocked, drawCore, drawNode, drawShockRing, drawThreat, type Recoil } from "./sprites";
 import { COLORS, FONTS, rgba, towerColor } from "./theme";
 import { cellKey, type SimulationEvent } from "@kiroween/flow-defense-core";
@@ -365,10 +366,12 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     const f: Frame = { ctx, l: baseLayout, view, t: nowMs };
     drawCemeteryGround(ctx, baseLayout, map, w, h, nowMs);
     drawConsecratedPaths(ctx, baseLayout, view, nowMs);
+    drawOffPathScenery(ctx, baseLayout, view, w, h);
     drawGraves(f);
     drawLanternLight(f);
     drawBuildHighlights(f);
     drawWards(f, recoilByEnd, reducedMotion);
+    drawNodeFoundations(ctx, baseLayout, view);
     drawNodes(f);
     drawPreview(f);
     drawThreats(f, hitFlashUntil);

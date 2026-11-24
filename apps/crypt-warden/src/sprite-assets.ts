@@ -1,7 +1,12 @@
+import bgCemeteryUrl from "./assets/sprites/bg-cemetery-scene.jpg";
 import brandSpiritUrl from "./assets/sprites/brand-spirit.png";
 import propCryptWardUrl from "./assets/sprites/prop-crypt-ward.png";
 import propGravestoneUrl from "./assets/sprites/prop-gravestone.png";
 import propSpawnGateUrl from "./assets/sprites/prop-spawn-gate.png";
+import sceneryBouldersUrl from "./assets/sprites/scenery-moss-boulders.png";
+import sceneryPumpkinUrl from "./assets/sprites/scenery-pumpkin-patch.png";
+import sceneryRuinUrl from "./assets/sprites/scenery-ruin-pillar.png";
+import sceneryTreeUrl from "./assets/sprites/scenery-gnarled-tree.png";
 import threatBoneJuggernautUrl from "./assets/sprites/threat-bone-juggernaut.png";
 import threatCryptCrawlerUrl from "./assets/sprites/threat-crypt-crawler.png";
 import threatMistWraithUrl from "./assets/sprites/threat-mist-wraith.png";
@@ -12,6 +17,17 @@ import towerLanternUrl from "./assets/sprites/tower-lantern.png";
 import tileGroundUrl from "./assets/sprites/tile-ground.png";
 import tilePathUrl from "./assets/sprites/tile-path.png";
 import towerSilverBallistaUrl from "./assets/sprites/tower-silver-ballista.png";
+
+import type { SceneryPropKind } from "./scenery-helpers";
+
+export type { SceneryPropKind } from "./scenery-helpers";
+
+const SCENERY_URLS: Readonly<Record<SceneryPropKind, string>> = {
+  tree: sceneryTreeUrl,
+  pumpkin: sceneryPumpkinUrl,
+  ruin: sceneryRuinUrl,
+  boulders: sceneryBouldersUrl
+};
 
 const NODE_URLS: Readonly<Record<string, string>> = {
   lantern: towerLanternUrl,
@@ -56,7 +72,9 @@ for (const url of [
   propCryptWardUrl,
   tileGroundUrl,
   tilePathUrl,
-  propSpawnGateUrl
+  propSpawnGateUrl,
+  bgCemeteryUrl,
+  ...Object.values(SCENERY_URLS)
 ]) {
   warm(url);
 }
@@ -99,4 +117,13 @@ export function getPathTile(): HTMLImageElement | null {
 
 export function getSpawnGateSprite(): HTMLImageElement | null {
   return readyImage(propSpawnGateUrl);
+}
+
+/** Hand-painted churchyard backdrop, or null until it has decoded. */
+export function getBackdropImage(): HTMLImageElement | null {
+  return readyImage(bgCemeteryUrl);
+}
+
+export function getSceneryProp(kind: SceneryPropKind): HTMLImageElement | null {
+  return readyImage(SCENERY_URLS[kind]);
 }

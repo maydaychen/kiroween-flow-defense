@@ -1,3 +1,4 @@
+import bgNocUrl from "./assets/sprites/bg-noc-scene.jpg";
 import brandNocSpiritUrl from "./assets/sprites/brand-noc-spirit.png";
 import nodeEdgeCdnUrl from "./assets/sprites/node-edge-cdn.png";
 import nodeElasticPoolUrl from "./assets/sprites/node-elastic-pool.png";
@@ -7,11 +8,26 @@ import propIngressPortUrl from "./assets/sprites/prop-ingress-port.png";
 import propJunctionHubUrl from "./assets/sprites/prop-junction-hub.png";
 import propOriginCoreUrl from "./assets/sprites/prop-origin-core.png";
 import propReservedSwitchUrl from "./assets/sprites/prop-reserved-switch.png";
+import sceneryCableUrl from "./assets/sprites/scenery-cable-bay.png";
+import sceneryCoolingUrl from "./assets/sprites/scenery-cooling-pod.png";
+import sceneryConsoleUrl from "./assets/sprites/scenery-ops-console.png";
+import sceneryRackUrl from "./assets/sprites/scenery-server-rack.png";
 import tileRackFloorUrl from "./assets/sprites/tile-rack-floor.png";
 import threatBotScraperUrl from "./assets/sprites/threat-bot-scraper.png";
 import threatCacheStampedeUrl from "./assets/sprites/threat-cache-stampede.png";
 import threatSqliPayloadUrl from "./assets/sprites/threat-sqli-payload.png";
 import threatSynTsunamiUrl from "./assets/sprites/threat-syn-tsunami.png";
+
+import type { SceneryPropKind } from "./scenery-geometry";
+
+export type { SceneryPropKind } from "./scenery-geometry";
+
+const SCENERY_URLS: Readonly<Record<SceneryPropKind, string>> = {
+  rack: sceneryRackUrl,
+  cooling: sceneryCoolingUrl,
+  cable: sceneryCableUrl,
+  console: sceneryConsoleUrl
+};
 
 const NODE_URLS: Readonly<Record<string, string>> = {
   edge_cdn: nodeEdgeCdnUrl,
@@ -56,7 +72,9 @@ for (const url of [
   propOriginCoreUrl,
   tileRackFloorUrl,
   propIngressPortUrl,
-  propJunctionHubUrl
+  propJunctionHubUrl,
+  bgNocUrl,
+  ...Object.values(SCENERY_URLS)
 ]) {
   warm(url);
 }
@@ -99,4 +117,13 @@ export function getIngressSprite(): HTMLImageElement | null {
 
 export function getJunctionSprite(): HTMLImageElement | null {
   return readyImage(propJunctionHubUrl);
+}
+
+/** Hand-painted NOC floorscape backdrop, or null until it has decoded. */
+export function getBackdropImage(): HTMLImageElement | null {
+  return readyImage(bgNocUrl);
+}
+
+export function getSceneryProp(kind: SceneryPropKind): HTMLImageElement | null {
+  return readyImage(SCENERY_URLS[kind]);
 }

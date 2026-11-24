@@ -1,8 +1,8 @@
 import { cellKey, type GridMap, type GridPoint } from "@kiroween/flow-defense-core";
 import { cellCenter, type GameView, type Layout } from "./game";
-import { cellHash, findJunctions, halo, poly, type Routes } from "./scenery-geometry";
+import { findJunctions, halo, poly, type Routes } from "./scenery-geometry";
 import { drawBadge, drawIngressPorts, ingressStarts } from "./scenery-ingress";
-import { getFloorTile, getJunctionSprite } from "./sprite-assets";
+import { getBackdropImage, getFloorTile, getJunctionSprite } from "./sprite-assets";
 import { COLORS, FONTS, rgba } from "./theme";
 
 type Ctx = CanvasRenderingContext2D;
@@ -10,9 +10,9 @@ type Ctx = CanvasRenderingContext2D;
 /** Packet dash speed in cells per second at 1x. The 2x clock runs twice as fast. */
 const PACKET_CELLS_PER_S = 1.6;
 /** Rack grid and scanline overlays stay at or below 0.10 opacity. */
-const GRID_ALPHA = 0.08;
-/** Dark phosphor scrim keeps nodes, beams, highlights, and range rings above the floor texture. */
-const FLOOR_SCRIM = 0.44;
+const GRID_ALPHA = 0.06;
+/** Light phosphor scrim: the painted floorscape shows through while nodes, beams, and highlights stay on top. */
+const FLOOR_SCRIM = 0.26;
 const SWEEP_PERIOD_MS = 9000;
 
 /** Excel-style bijective label: A..Z, AA..AZ, BA.. so every row gets a unique tag. */
@@ -62,6 +62,18 @@ function drawCached(ctx: Ctx, key: string, w: number, h: number, dpr: number, pa
   ctx.drawImage(canvas, 0, 0, w, h);
 }
 
+/** Cover-crop `img` into (x, y, w, h): uniform scale, centered, clipped, aspect ratio preserved. */
+function drawBackdropCover(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
+  const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const [dw, dh] = [img.naturalWidth * s, img.naturalHeight * s];
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  ctx.restore();
+}
+
 /** Corner rack brackets sit 3px inside the grid edge so no stroke pixel leaves the perimeter. */
 const BRACKET_INSET = 3;
 const LED_INSET = 5;
@@ -72,32 +84,26 @@ function cornerPoints(l: Layout, map: GridMap, inset: number): [number, number, 
   return [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]];
 }
 
-function paintFloor(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, tile: HTMLImageElement | null): void {
+function paintFloor(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, tile: HTMLImageElement | null, backdrop: HTMLImageElement | null): void {
   ctx.fillStyle = COLORS.bgCanvas;
   ctx.fillRect(0, 0, w, h);
   const cs = l.cellSize;
   const gw = map.width * cs;
   const gh = map.height * cs;
   ctx.fillStyle = COLORS.bgSurface;
-  // Uniform orientation keeps the metal panel seams aligned across neighbouring cells.
-  for (let y = 0; y < map.height; y += 1) {
-    for (let x = 0; x < map.width; x += 1) {
-      if (tile) ctx.drawImage(tile, l.offsetX + x * cs, l.offsetY + y * cs, cs, cs);
-      else ctx.fillRect(l.offsetX + x * cs, l.offsetY + y * cs, cs, cs);
+  if (backdrop) drawBackdropCover(ctx, backdrop, l.offsetX, l.offsetY, gw, gh);
+  else {
+    // Tiled fallback until the painted backdrop has decoded. Uniform orientation keeps panel seams aligned.
+    for (let y = 0; y < map.height; y += 1) {
+      for (let x = 0; x < map.width; x += 1) {
+        if (tile) ctx.drawImage(tile, l.offsetX + x * cs, l.offsetY + y * cs, cs, cs);
+        else ctx.fillRect(l.offsetX + x * cs, l.offsetY + y * cs, cs, cs);
+      }
     }
   }
   ctx.fillStyle = rgba(COLORS.bgCanvas, FLOOR_SCRIM);
   ctx.fillRect(l.offsetX, l.offsetY, gw, gh);
   ctx.lineWidth = 1;
-  ctx.strokeStyle = rgba(COLORS.accentHealthy, 0.05);
-  for (let y = 0; y < map.height; y += 1) {
-    for (let x = 0; x < map.width; x += 1) {
-      if (cellHash(x, y) >= 0.16) continue;
-      const [px, py] = [l.offsetX + x * cs, l.offsetY + y * cs];
-      poly(ctx, [[0.2, 0.3], [0.55, 0.3], [0.55, 0.72], [0.82, 0.72]].map(([fx = 0, fy = 0]) => [px + cs * fx, py + cs * fy]));
-      ctx.stroke();
-    }
-  }
   ctx.strokeStyle = rgba(COLORS.textPhosphor, GRID_ALPHA);
   ctx.beginPath();
   for (let x = 0; x <= map.width; x += 1) {
@@ -124,10 +130,11 @@ function paintFloor(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, til
 
 export function drawNocFloor(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, t: number): void {
   const tile = getFloorTile();
+  const backdrop = getBackdropImage();
   const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a : 1;
   const blocked = (map.blockedCells ?? []).map((c) => cellKey(c.x, c.y)).join(",");
-  const key = `${w}x${h}@${dpr}:${map.width}x${map.height}:${blocked}:${tile ? 1 : 0}:${l.cellSize}:${l.offsetX}:${l.offsetY}`;
-  drawCached(ctx, key, w, h, dpr, (c) => paintFloor(c, l, map, w, h, tile));
+  const key = `${w}x${h}@${dpr}:${map.width}x${map.height}:${blocked}:${tile ? 1 : 0}:${backdrop ? 1 : 0}:${l.cellSize}:${l.offsetX}:${l.offsetY}`;
+  drawCached(ctx, key, w, h, dpr, (c) => paintFloor(c, l, map, w, h, tile, backdrop));
   // Rack status LEDs blink live above the cached layer, inside the grid perimeter.
   cornerPoints(l, map, LED_INSET).forEach(([x, y], i) => {
     ctx.fillStyle = rgba(COLORS.accentHealthy, 0.55 + 0.45 * Math.sin(t / 700 + i * 1.6));
@@ -189,7 +196,11 @@ export function drawFiberTopology(ctx: Ctx, l: Layout, view: GameView, _t: numbe
   ctx.lineDashOffset = -((view.animClockMs / 1000) * PACKET_CELLS_PER_S * cs);
   strokeRoutes(ctx, l, routes, Math.max(2, cs * 0.07), rgba(COLORS.accentHealthy, 0.85));
   ctx.restore();
-  for (const { cell, ids } of ingressStarts(routes)) drawBadge(ctx, l, cell, `IN-${ids.join("/")}`);
+}
+
+/** Ingress badges are drawn after the off-path props so multi-route labels stay legible above neighbouring equipment. */
+export function drawIngressLabels(ctx: Ctx, l: Layout, view: GameView): void {
+  for (const { cell, ids } of ingressStarts(view.sim.expandedRoutes)) drawBadge(ctx, l, cell, `IN-${ids.join("/")}`);
 }
 
 export function drawNocAmbience(ctx: Ctx, l: Layout, map: GridMap, t: number, reducedMotion: boolean): void {

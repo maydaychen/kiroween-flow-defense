@@ -12,6 +12,9 @@
 
 ## 最近完成
 
+- `2026-11-24 23:25` 完成双世界战场路旁实景全面升级，两个解耦世界的专属视觉素材由 **28 项** 增至 **`38`（每世界 `19` 项）**：
+  - **实景全图底图与 2.5D 路旁景物（10 项新增素材）**：[apps/crypt-warden](apps/crypt-warden/src/scenery.ts) 新增 `1260x810` 手绘暗夜墓园全幅底图 `bg-cemetery-scene.jpg` 及 4 枚 `256x256` RGBA 透明 2.5D 摆件（扭曲古树 `scenery-gnarled-tree.png`、暖光南瓜丛 `scenery-pumpkin-patch.png`、苔藓残拱柱 `scenery-ruin-pillar.png`、荧光菌岩簇 `scenery-moss-boulders.png`）；[apps/ddos-bastion](apps/ddos-bastion/src/scenery.ts) 新增 `1260x810` 3 AM 云机房全幅地板底图 `bg-noc-scene.jpg` 及 4 枚 `256x256` RGBA 透明 2.5D 摆件（暗色待命机柜 `scenery-server-rack.png`、液冷机组 `scenery-cooling-pod.png`、光纤检修舱 `scenery-cable-bay.png`、运维终端台 `scenery-ops-console.png`）；
+  - **自适应清场、落塔底座与离屏缓存**：纯规划函数 `planOffPathProps`（位于无资源引用的 `scenery-helpers.ts` / `scenery-geometry.ts`）按路线距离（邻路仅低矮景物）与奇偶边缘确定性散布，建塔/部署自动清除对应格景物、拆除后自动恢复；[apps/crypt-warden](apps/crypt-warden/src/scenery-props.ts) 与 [apps/ddos-bastion](apps/ddos-bastion/src/scenery-props.ts) 实现静/备建透明缓动（`0.86` / `0.78 -> 0.42` 突出可建高亮）、整层离屏缓存（大图 `64x64` 零重复绘制）与八角石台/机架金属安装底座（复用 `COLORS.bgElevated`）；同期更新 `README.md` 与 `portal/index.html`（38 项素材计数），并刷新 `docs/screenshots/{crypt-warden,ddos-bastion,portal}.png`。
 - `2026-11-24 22:00` 完成双端程序化 WebAudio DSP 音效全面升级与微弱环境氛围底噪（涉及 [apps/crypt-warden](apps/crypt-warden/src/audio.ts) 与 [apps/ddos-bastion](apps/ddos-bastion/src/audio.ts) 的 `src/{audio-voices.ts,audio.ts,main.ts}`，仍为零音频文件、纯运行时合成）：
   - **音色库与混音引擎拆分**：`audio-voices.ts`（Crypt 387 行 / Bastion 388 行）承载全部音色，`audio.ts`（均 490 行）负责 WebAudio 混音；运行时生成白噪声、Kellet 粉噪声（余弦循环交叉淡化）与立体声阻尼混响脉冲响应（`ConvolverNode`：Crypt 为 `0.95s` 石厅、Bastion 为 `0.28s` 紧凑 NOC 机房）；总线为 `dry -> lowshelf -> highshelf -> DynamicsCompressorNode -> master`，并按网格列做立体声声像（`cellToPan` 限幅于 `[-0.65, 0.65]`）；
   - **多层音色替换单振荡器蜂鸣**：4 类防御塔（`lantern` / `frost_obelisk`（含寒霜碎裂声）/ `silver_ballista` / `alchemical_mortar`）与 4 类 NOC 组件（`edge_cdn` / `waf_engine` / `rate_limiter` / `elastic_pool`）均改为 FM、滤波音调与滤波噪声叠层；`wave_cleared` 为青铜教堂钟声，`threat_leaked` 为低沉战号 / 双音遥测警报；新增 6 个生命周期提示音（`wave_started`、`node_upgraded`、`node_sold`、限频五声音阶 `threat_eliminated`、`victory`、`defeat`）；
@@ -45,6 +48,10 @@
 
 ## 最近验证
 
+- `2026-11-24 23:25` 路旁实景升级全量门禁、Codex 两轮复审与真机双分辨率视觉验收通过：
+  - **Codex 两轮交叉审查收敛至 `0 P0 / 0 P1`**：第 1 轮（0 P0 / 0 P1 / 1 P2 / 2 P3）经 `kiro-cli` 修复（双端静态道具规划与离屏层缓存、`IN-*` 入口徽标置于道具之上、底座改用 `COLORS.bgElevated`）；第 2 轮复审维持 **0 P0 / 0 P1**，按双轮止损保留 1 项次要 `P2` 与 1 项 `P3`（共享入口 `IN-*` 标签置于底座之上及静态蓝图拓扑键惰性缓存）；
+  - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：4 套 TypeScript 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（6 文件 / 104 用例，含新增 `tests/apps/scenery.test.ts` 的 10 项路径隔离、邻路矮景、建塔清场/拆塔恢复与非标准地图边界测试）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配均过；`packages/flow-defense-core/` 与双端 `game.ts` 保持 0 改动；
+  - **真机浏览器双分辨率可视化验收通过**（`http://localhost:4175/`，`1024x768` & `1280x720`）：展示门户（`7/7` HTTP `200`，零横向滚动）、`crypt-warden`（`30/30` HTTP `200`，按 `1` 暗化景物、`(3, 3)` 建塔清场并生成石台，Boss Demo 实景交火清晰）与 `ddos-bastion`（`36/36` HTTP `200`，按 `1` 亮起青框、`(4, 4)` 清场并生成安装底板，Boss Demo `IN-0` / `IN-1` 与战斗反馈可读）均 `0` 报错，已刷新并目视核对全部 3 张实测截图，临时预览服务与监听端口均已清理。
 - `2026-11-24 22:00` 音效 DSP 升级全量门禁、Codex 两轮复审与真机浏览器运行时联调通过：
   - **Codex 两轮交叉审查收敛至 `0 P0 / 0 P1`**：第 1 轮（0 P0 / 0 P1 / 0 P2 / 4 P3）经 `kiro-cli` 修复（`resetRun()` 取消残留延迟音、先处理 `node_sold` 再清位置缓存、同帧升级延后于部署、按帧等待缩短批量部署错峰预算）；第 2 轮复审维持 **0 P0 / 0 P1**，按两轮止损保留 1 项次要 `P2` 与 2 项 `P3`（`resetRun()` 未冲刷共享 `ConvolverNode` 混响尾音、上下文非 `running` 时静音走 `25 ms` 渐变及 `eliminatedStep` 未归零）待听感复核后裁决；
   - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：4 套 TypeScript 0 错误、`pnpm test:core`（2 文件 / 9 用例）、`pnpm test:apps`（5 文件 / 94 用例，含 `cellToPan`、Spec 时长/频段参数范围与无 `AudioContext` 静默回退测试）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 构建全过；`packages/flow-defense-core/` 与双端 `game.ts` 保持 0 改动；

@@ -14,7 +14,8 @@ import {
   type GameView,
   type Layout
 } from "./game";
-import { drawFiberTopology, drawNocAmbience, drawNocFloor } from "./scenery";
+import { drawFiberTopology, drawIngressLabels, drawNocAmbience, drawNocFloor } from "./scenery";
+import { drawNodeFoundations, drawOffPathScenery } from "./scenery-props";
 import { drawBlocked, drawCore, drawNode, drawShockRing, drawThreat, type Recoil } from "./sprites";
 import { COLORS, FONTS, beamColor, rgba } from "./theme";
 import { cellKey, type SimulationEvent } from "@kiroween/flow-defense-core";
@@ -419,9 +420,12 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     const f: Frame = { ctx, l: baseLayout, view, t: nowMs, w, h };
     drawNocFloor(ctx, baseLayout, map, w, h, nowMs);
     drawFiberTopology(ctx, baseLayout, view, nowMs);
+    drawOffPathScenery(ctx, baseLayout, view, w, h);
+    drawIngressLabels(ctx, baseLayout, view);
     drawSwitches(f);
     drawBuildHighlights(f);
     drawOrigins(f, recoilByEnd, reducedMotion);
+    drawNodeFoundations(ctx, baseLayout, view);
     drawNodes(f);
     drawProbe(f);
     drawThreats(f, hitFlashUntil);
