@@ -1,73 +1,44 @@
-import { validateBlueprint, type WorldBlueprint } from "@kiroween/flow-defense-core";
-
-export interface BossPlacement {
-  blueprintId: string;
-  x: number;
-  y: number;
-  upgrade?: boolean;
-}
-
-export const BOSS_DEMO_PLACEMENTS: readonly BossPlacement[] = [
-  { blueprintId: "edge_cdn", x: 4, y: 2 },
-  { blueprintId: "rate_limiter", x: 6, y: 3 },
-  { blueprintId: "waf_engine", x: 7, y: 5 },
-  { blueprintId: "elastic_pool", x: 9, y: 3, upgrade: true }
-];
-
-/** Builds a 1-wave Tier-0 Boss Showcase Blueprint passing strict kernel validation. */
-export function buildBossDemoBlueprint(base: WorldBlueprint): WorldBlueprint {
-  const clone = structuredClone(base);
-  clone.id = `${base.id}-boss-demo`;
-  clone.title = `${base.title.split("//")[0]?.trim() ?? base.title} // BOSS WAVE DEMO`;
-  clone.resources.startingBudget = 740;
-  clone.waves = [
-    {
-      waveNumber: 1,
-      title: "03:44 Tier-0 SYN Tsunami [Boss Demo]",
-      clearBonus: 220,
-      groups: [
-        { threatTypeId: "cache_stampede", count: 4, intervalMs: 800, routeIndex: 0 },
-        { threatTypeId: "sqli_payload", count: 3, intervalMs: 1400, delayMs: 500, routeIndex: 1 },
-        { threatTypeId: "syn_tsunami", count: 2, intervalMs: 2400, delayMs: 400, routeIndex: 0 }
-      ]
-    }
-  ];
-  return clone;
-}
+import { validateActionBlueprint, type ActionWorldBlueprint } from "@kiroween/flow-defense-core";
 
 export interface StudioCallbacks {
-  onApply(blueprint: WorldBlueprint): void;
-  onBossDemo(blueprint: WorldBlueprint): void;
+  onApply(blueprint: ActionWorldBlueprint): void;
+  onBossDemo(blueprint: ActionWorldBlueprint): void;
 }
 
 export interface BlueprintStudio {
-  open(current: WorldBlueprint): void;
+  open(current: ActionWorldBlueprint): void;
   close(): void;
   isOpen(): boolean;
   destroy(): void;
 }
 
-export type ParseResult = { ok: true; blueprint: WorldBlueprint; summary: string } | { ok: false; error: string };
+export type ParseResult =
+  | { ok: true; blueprint: ActionWorldBlueprint; summary: string }
+  | { ok: false; error: string };
 
 function isNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/** Field checks beyond kernel validation: the UI renders role and tag text directly. */
-function collectFieldIssues(bp: WorldBlueprint): string[] {
+/** Field checks beyond kernel validation: ensure skill/enemy labels and tags are well-formed. */
+function collectFieldIssues(bp: ActionWorldBlueprint): string[] {
   const issues: string[] = [];
-  bp.nodeTypes.forEach((nt, i) => {
-    if (!isNonEmptyString((nt as { role?: unknown }).role)) issues.push(`nodeTypes[${i}].role: must be a non-empty string`);
+  bp.skills.forEach((sk, i) => {
+    if (!isNonEmptyString(sk.name)) issues.push(`skills[${i}].name: must be a non-empty string`);
   });
-  bp.threatTypes.forEach((tt, i) => {
-    const { weakTag, resistTag } = tt as { weakTag?: unknown; resistTag?: unknown };
-    if (weakTag !== undefined && !isNonEmptyString(weakTag)) issues.push(`threatTypes[${i}].weakTag: must be a non-empty string`);
-    if (resistTag !== undefined && !isNonEmptyString(resistTag)) issues.push(`threatTypes[${i}].resistTag: must be a non-empty string`);
+  bp.enemyTypes.forEach((et, i) => {
+    const { weakTag, resistTag } = et as { weakTag?: unknown; resistTag?: unknown };
+    if (weakTag !== undefined && !isNonEmptyString(weakTag)) {
+      issues.push(`enemyTypes[${i}].weakTag: must be a non-empty string`);
+    }
+    if (resistTag !== undefined && !isNonEmptyString(resistTag)) {
+      issues.push(`enemyTypes[${i}].resistTag: must be a non-empty string`);
+    }
   });
   return issues;
 }
 
-/** Parses and strictly validates Blueprint Lab JSON. Exported for regression tests. */
+/** Parses and strictly validates ActionWorldBlueprint JSON for the Live Blueprint Lab. */
 export function validateBlueprintJson(raw: string): ParseResult {
   let parsed: unknown;
   try {
@@ -77,10 +48,10 @@ export function validateBlueprintJson(raw: string): ParseResult {
     return { ok: false, error: `JSON syntax error: ${msg}` };
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { ok: false, error: "Root JSON value must be a WorldBlueprint object." };
+    return { ok: false, error: "Root JSON value must be an ActionWorldBlueprint object." };
   }
-  const bp = parsed as WorldBlueprint;
-  const check = validateBlueprint(bp);
+  const bp = parsed as ActionWorldBlueprint;
+  const check = validateActionBlueprint(bp);
   if (!check.valid) {
     const preview = check.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join(" | ");
     const extra = check.issues.length > 3 ? ` (+${check.issues.length - 3} more)` : "";
@@ -91,7 +62,7 @@ export function validateBlueprintJson(raw: string): ParseResult {
     const more = fieldIssues.length > 3 ? ` (+${fieldIssues.length - 3} more)` : "";
     return { ok: false, error: `${fieldIssues.slice(0, 3).join(" | ")}${more}` };
   }
-  const summary = `VALID SPEC (${bp.map.width}x${bp.map.height}, ${bp.nodeTypes.length} appliances, ${bp.threatTypes.length} threats, ${bp.waves.length} waves)`;
+  const summary = `VALID SPEC (${bp.physics.worldWidth}x${bp.physics.worldHeight}, ${bp.platforms.length} platforms, ${bp.skills.length} skills, ${bp.enemies.length} enemies)`;
   return { ok: true, blueprint: bp, summary };
 }
 
@@ -108,9 +79,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Creates a native modal Blueprint Lab for live JSON validation, hot-reload, and 1-click Boss Demo. */
+/** Creates a native modal Blueprint Lab for live JSON validation, hot-reload, and 1-click Boss Arena Demo. */
 export function createBlueprintStudio(
-  defaultBlueprint: WorldBlueprint,
+  defaultBlueprint: ActionWorldBlueprint,
   callbacks: StudioCallbacks
 ): BlueprintStudio {
   const titleId = "bastion-studio-title";
@@ -123,20 +94,20 @@ export function createBlueprintStudio(
   const titleWrap = el("div", "studio-title-wrap");
   titleWrap.append(
     el("h1", "studio-title", "LIVE BLUEPRINT LAB // NOC-03", { id: titleId }),
-    el("p", "studio-sub", "Modify any WorldBlueprint JSON field -- validated live by @kiroween/flow-defense-core before hot-reloading the simulation.")
+    el("p", "studio-sub", "Modify physics, gravity, skill damage, or enemies -- validated live by @kiroween/flow-defense-core before hot-reloading.")
   );
   const closeBtn = el("button", "studio-close", "CLOSE", { type: "button", "aria-label": "Close Blueprint Lab" });
   head.append(titleWrap, closeBtn);
 
   const editor = el("textarea", "studio-editor", "", {
     spellcheck: "false",
-    "aria-label": "WorldBlueprint JSON",
+    "aria-label": "ActionWorldBlueprint JSON",
     autofocus: ""
   });
   const status = el("div", "studio-status", "", { role: "status", "aria-live": "polite" });
 
   const footer = el("div", "studio-actions");
-  const bossBtn = el("button", "studio-boss", "Play Boss Wave 5 Demo", { type: "button" });
+  const bossBtn = el("button", "studio-boss", "Boss Arena Demo", { type: "button" });
   const resetBtn = el("button", "studio-reset", "Reset Default", { type: "button" });
   const applyBtn = el("button", "studio-apply", "Validate & Apply", { type: "button" });
   footer.append(bossBtn, el("span", "spacer"), resetBtn, applyBtn);
@@ -144,7 +115,7 @@ export function createBlueprintStudio(
   dialog.append(head, editor, status, footer);
   document.body.append(dialog);
 
-  let latestValid: WorldBlueprint | null = null;
+  let latestValid: ActionWorldBlueprint | null = null;
 
   const refresh = (): void => {
     const res = validateBlueprintJson(editor.value);
@@ -190,11 +161,9 @@ export function createBlueprintStudio(
   });
 
   bossBtn.addEventListener("click", () => {
-    const demoBp = buildBossDemoBlueprint(defaultBlueprint);
-    editor.value = JSON.stringify(demoBp, null, 2);
-    refresh();
+    const target = latestValid ?? structuredClone(defaultBlueprint);
     dialog.close("boss");
-    callbacks.onBossDemo(demoBp);
+    callbacks.onBossDemo(target);
   });
 
   resetBtn.addEventListener("click", () => {
@@ -206,7 +175,7 @@ export function createBlueprintStudio(
   });
 
   return {
-    open(current: WorldBlueprint): void {
+    open(current: ActionWorldBlueprint): void {
       editor.value = JSON.stringify(current, null, 2);
       refresh();
       if (!dialog.open) dialog.showModal();

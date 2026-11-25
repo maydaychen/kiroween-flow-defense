@@ -13,10 +13,9 @@ const PARTICLES = 12;
 const GROUND = 0.42;
 
 export interface UpgradeBurst {
-  nodeId: string;
+  skillId: string;
   x: number;
   y: number;
-  blueprintId: string;
   level: number;
   /** Blueprint `maxLevel`; the burst shows MAX only at this level (default 3). */
   maxLevel?: number;
@@ -87,14 +86,14 @@ function diamond(ctx: Ctx, x: number, y: number, r: number): void {
   ctx.fill();
 }
 
-/** Holographic telemetry ring under an evolved appliance: Lv.2 cyan-gold segmented ring, Lv.3 gilded double halo with motes. */
+/** Holographic telemetry ring under an evolved unit: Lv.2 cyan-gold segmented ring, Lv.3 gilded double halo with motes. */
 export function drawTierPrestigeBase(
   ctx: Ctx,
   cx: number,
   cy: number,
   size: number,
   level: number,
-  color: string,
+  _color: string,
   tMs: number,
   reducedMotion: boolean
 ): void {
@@ -225,7 +224,6 @@ export function drawUpgradeBurst(
   ctx.font = `700 ${fontPx}px ${FONTS.telemetry}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  // Float above the unit; flip below it when the label would leave the top of the canvas (row y = 0).
   const upY = -0.55 * size - (reducedMotion ? 0.3 : easeOut(p) * 0.5) * size;
   let ty = upY;
   if (canvasHeight !== undefined && cy + upY - fontPx * 0.7 < 6) {

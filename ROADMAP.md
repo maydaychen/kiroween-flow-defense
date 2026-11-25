@@ -12,6 +12,12 @@
 
 ## 最近完成
 
+- `2026-11-26 00:30` 完成 **双游戏类型（Dual-Genre）Skeleton Crew 架构升级**：同一零 DOM 确定性内核 `@kiroween/flow-defense-core` 与双模式 Kiro Power (`power/`) 驱动两款完全不同类型且零共享 UI 的独立游戏：
+  - **内核双模扩展（`packages/flow-defense-core/`）**：保留原有 `grid-flow` 塔防引擎零回归的同时，新增 `side-scroll-2d` 2D 横版动作平台引擎（`action-types.ts`、`action-validator.ts`、`action-sim.ts`、`action-physics.ts`、`action-skills.ts`、`action-enemies.ts`），与塔防共用 `computeActualDamage`（克制 `1.5x` / 抗性 `0.5x` / 护甲减免），支持 `<= 16ms` 子步 AABB 平台碰撞、土狼时间、跳跃缓冲、二段跳、Mario 式踩头弹跳、4 种主动技能（`dash_shield` / `slow_nova` / `pierce_beam` / `homing_volley`）及 `Lv.1->Lv.3` 升级、`JUMP_TO_BOSS` 与 Boss 击杀解锁终点胜利；全模块 `<= 250` 行且通过内核纯度门禁。
+  - **World #1（`apps/crypt-warden`，`mode="grid-flow"`）**：保持 14x9 哥特墓园塔防零改动与零回归。
+  - **World #2（`apps/ddos-bastion`，`mode="side-scroll-2d"`）**：重构为 Mario 风格 2D 横版赛博动作平台游戏（`3600x640` 三区走廊、`16` 个平台、`13` 枚 Compute/Heal 拾取物、`9` 处敌怪与 `SYN Flood Tsunami` Boss），4 项云服务（`CDN`/`LIM`/`WAF`/`POOL`）化身为 `[1]`-`[4]` 主动可升级（`Lv.1->Lv.3`）英雄技能，复用全部 `27` 项视觉资产与 `20` 项音频资产，并接入 `Boss Arena Demo`、`Live Blueprint Lab` 与 3 AM SRE Postmortem 导出。
+  - **Kiro Power 与文档体系同步**：更新 `power/`（`plugin.json`、`mcp-server.mjs`、`validate-blueprint.mjs`、`self-test.mjs`、`SKILL.md`）以零外部依赖同时校验与平衡分析 `grid-flow` 与 `side-scroll-2d` 蓝图；同步更新 [apps/ddos-bastion/DESIGN.md](apps/ddos-bastion/DESIGN.md)、`.kiro/steering/{product,ddos-bastion,tech}.md`、[AGENTS.md](AGENTS.md)、[portal/index.html](portal/index.html) 与 [README.md](README.md)。
+
 - `2026-11-25 23:30` 双世界 Lv.2 / Lv.3 进化塔与设备外观 + 升级爆发动效上线，专属视觉素材由 **38 项** 增至 **`54`（每世界 `27` 项）**（零修改 `packages/flow-defense-core/`、双端 `game.ts` / `hud.ts` / `audio*.ts`，双端保持零跨应用导入）：
   - **16 枚 `256x256` RGBA 进化精灵**：[apps/crypt-warden](apps/crypt-warden/src/sprite-assets.ts) 新增 `tower-{lantern,frost-obelisk,silver-ballista,alchemical-mortar}-lv2/lv3.png`，[apps/ddos-bastion](apps/ddos-bastion/src/sprite-assets.ts) 新增 `node-{edge-cdn,rate-limiter,waf-engine,elastic-pool}-lv2/lv3.png`；`NODE_TIER_URLS` 按 Lv.1 / Lv.2 / Lv.3 索引（`level <= 1 -> 0`、`2 -> 1`、`>= 3 -> 2`），启动时预载全部 `12` 个单位档位 URL，`getNodeSprite(id, level)` 在高档位尚未解码时逐级回退，升级时无解码闪烁；
   - **新增 `upgrade-fx.ts`（双端各一份）**：`UPGRADE_FX_MS = 700`、`nodeTierScale`（`1 / 1.07 / 1.14`）、连续有限的挤压弹出曲线 `upgradePopTransform`（蓄力压扁 -> 过冲弹起约 `1.28x` -> 阻尼回稳；`prefers-reduced-motion` 下缩放恒为 `1`）、Lv.2 旋转分段声望环 / Lv.3 鎏金双光环 + `4` 颗环绕光点（`drawTierPrestigeBase`）与 `drawUpgradeBurst`（上升光柱、双层冲击波、`12` 颗确定性粒子、`LV.2 ↑` / `LV.3 MAX!` 或 `TIER 2 ↑` / `TIER 3 MAX` 浮动标签；减弱动效时跳过粒子）；
@@ -62,6 +68,16 @@
 - `2026-11-20 01:12` 创建两个独立应用壳子 `apps/crypt-warden` 与 `apps/ddos-bastion`，各自包含 `DESIGN.md`、`src/blueprint.json`（5 波次、4 节点、4 威胁）及可编译的 Vite 入口壳子，并补充 `AGENTS.md`、`README.md` 与 `docs/KIRO_PLAYBOOK.md`。
 
 ## 最近验证
+
+- `2026-11-26 00:47` 双游戏类型（Dual-Genre）全量门禁、Codex 两轮交叉审查与实时 Chromium 浏览器验收通过：
+  - **工程护栏全过**：`apps/crypt-warden/` Git 差异为空（零回归）；`packages/flow-defense-core/src/*.ts` 均 `<= 240` 行（上限 `250`）；`apps/*/src/*.ts` 均 `<= 495` 行（`ddos-bastion` `<= 441` 行，上限 `500`）；零跨应用导入、零本机绝对路径；
+  - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：`4` 套 TypeScript 检查 `0` 错误、`pnpm test:core`（`3` 文件 / `17` 用例）、`pnpm test:apps`（`9` 文件 / `137` 用例）、`pnpm test:power`（`9` 次双模 MCP 请求）、`pnpm validate:blueprints`（`crypt-warden` + `ddos-bastion` `mode=side-scroll-2d` `0` 警告）与 `dist-site/` 装配均通过；
+  - **Codex 两轮交叉审查收敛至 `0 P0 / 0 P1`**：第 1 轮发现 `1 P1 / 12 P2 / 4 P3`（均由对应负责人全数修复），第 2 轮复审收敛至 **`0 P0 / 0 P1`**（保留 `6 P2 / 4 P3` 非阻塞后续项）；
+  - **实时 Chromium 浏览器验证通过**（`http://localhost:4175/`，`1280x720`，`0` 控制台 / 页面 / 404 错误）：Portal 双类型入口、Crypt Warden Boss Demo 零回归、以及 DDoS Bastion 2D 横版平台（`KeyD` + `Space` 二段跳、4 项技能释放与投射物渲染、Lv.2/Lv.3 升级、`Boss Arena Demo` 与 `Blueprint` Lab 热校验）均验证通过。
+
+- `2026-11-26 00:31` 双模式 Kiro Power 与双世界蓝图门禁通过（全量 `pnpm check && pnpm build:site` 与真机浏览器验收交由 `@verifier` 统一执行）：
+  - **`pnpm test:power`**：`plugin.json` / `mcp.json` / `SKILL.md` 校验通过，stdio MCP 端到端通过 `grid-flow`（`blueprint.template.json`、`crypt-warden`）与 `side-scroll-2d`（内联平台动作蓝图正反校验、技能效率分析、`ddos-bastion` 契约检查）共 `9` 次 JSON-RPC 请求；
+  - **`pnpm validate:blueprints`**：`apps/crypt-warden/src/blueprint.json`（`14x9`、`90` 可建格、`5` 波次）与 `apps/ddos-bastion/src/blueprint.json`（`mode=side-scroll-2d`、`3600x640`、`16` 平台、`4` 技能、`9` 敌怪含 `1` Boss、`13` 拾取物、总可用预算 `947`）均 `0` 警告通过。
 
 - `2026-11-25 23:50` 双世界 Lv.2 / Lv.3 进化外观与升级光效全量门禁、Codex 两轮复审与真机浏览器升级实测通过：
   - **16 枚进化 PNG 真透明像素校验通过**：全部为 `256x256` RGBA PNG（`bit=8, color=6`，四角透明度 `<= 1/255`，透明像素占比 `45.8%`--`75.5%`），目视核验与 Lv.1 风格统一且阶梯区分明确；

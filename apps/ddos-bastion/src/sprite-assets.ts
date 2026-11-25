@@ -26,9 +26,7 @@ import threatCacheStampedeUrl from "./assets/sprites/threat-cache-stampede.png";
 import threatSqliPayloadUrl from "./assets/sprites/threat-sqli-payload.png";
 import threatSynTsunamiUrl from "./assets/sprites/threat-syn-tsunami.png";
 
-import type { SceneryPropKind } from "./scenery-geometry";
-
-export type { SceneryPropKind } from "./scenery-geometry";
+export type SceneryPropKind = "rack" | "cooling" | "cable" | "console";
 
 const SCENERY_URLS: Readonly<Record<SceneryPropKind, string>> = {
   rack: sceneryRackUrl,
@@ -37,7 +35,7 @@ const SCENERY_URLS: Readonly<Record<SceneryPropKind, string>> = {
   console: sceneryConsoleUrl
 };
 
-/** Evolution tiers per appliance id: [Lv.1, Lv.2, Lv.3]. */
+/** Evolution tiers per skill/service id: [Lv.1, Lv.2, Lv.3]. */
 const NODE_TIER_URLS: Readonly<Record<string, readonly [string, string, string]>> = {
   edge_cdn: [nodeEdgeCdnUrl, nodeEdgeCdnLv2Url, nodeEdgeCdnLv3Url],
   rate_limiter: [nodeRateLimiterUrl, nodeRateLimiterLv2Url, nodeRateLimiterLv3Url],
@@ -77,7 +75,7 @@ function readyImage(url: string | undefined): HTMLImageElement | null {
   return img && img.complete && img.naturalWidth > 0 ? img : null;
 }
 
-// Preload all NOC sprites on boot in browser contexts so later waves render without pop-in.
+// Preload all 27 NOC sprites on boot in browser contexts so gameplay renders without pop-in.
 for (const url of [
   brandNocSpiritUrl,
   ...Object.values(NODE_TIER_URLS).flat(),
@@ -95,6 +93,10 @@ for (const url of [
 
 export function getBrandSpriteUrl(): string {
   return brandNocSpiritUrl;
+}
+
+export function getBrandSprite(): HTMLImageElement | null {
+  return readyImage(brandNocSpiritUrl);
 }
 
 export function getNodeSpriteUrl(blueprintId: string, level = 1): string | null {

@@ -1,32 +1,28 @@
-import type { PlacedNode, TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
-import { SLA_ALARM_RATIO, VOCAB, type GameView, type Inspector, type Speed } from "./game";
-import { buildPostmortem, formatPostmortemMarkdown, incidentIdFromBlueprint, type PostmortemSummary } from "./postmortem";
+import type { ActionWorldBlueprint, ValidationIssue } from "@kiroween/flow-defense-core";
+import { SLA_ALARM_RATIO, VOCAB, zoneForX, type ActionGameView, type SkillCardSummary, type Speed } from "./game";
+import { buildPostmortem, formatDuration, formatPostmortemMarkdown, incidentIdFromBlueprint, type PostmortemSummary } from "./postmortem";
 import { getBrandSpriteUrl, getNodeSpriteUrl, getThreatSpriteUrl } from "./sprite-assets";
-import { drawNode } from "./sprites";
 import { cssVariables, protocolCode } from "./theme";
 
 export interface HudHandlers {
-  arm(index: number): void;
-  startWave(): void;
+  castSkill(index: number): void;
+  upgradeSkill(index: number): void;
+  startRun(): void;
+  jumpToBoss(): void;
   setSpeed(s: Speed): void;
   openBlueprint(): void;
   toggleMute(): void;
-  setTargeting(mode: TargetingMode): void;
-  upgrade(): void;
-  sell(): void;
   retry(): void;
 }
 
 export interface Hud {
   readonly canvas: HTMLCanvasElement;
   readonly stage: HTMLElement;
-  update(view: GameView, inspector: Inspector | null): void;
+  update(view: ActionGameView, skills: readonly SkillCardSummary[]): void;
   setMuted(muted: boolean): void;
-  /** Clears the whole-run appliance history. Call when a run restarts. */
   resetRun(): void;
 }
 
-const TARGET_MODES: TargetingMode[] = ["first", "strongest", "closest"];
 const SPEEDS: { id: Speed; label: string }[] = [
   { id: "1x", label: "1x" },
   { id: "2x", label: "2x" },
@@ -51,12 +47,12 @@ function applyTheme(): void {
   for (const [k, v] of Object.entries(cssVariables())) style.setProperty(k, v);
 }
 
-/** Shows each Blueprint issue with its path and message instead of the battlefield. */
+/** Shows each Blueprint issue with its path and message instead of the stage. */
 export function showBlueprintErrors(root: HTMLElement, issues: readonly ValidationIssue[]): void {
   applyTheme();
   const box = el("section", "errors");
   box.append(el("h1", "", "NOC offline: blueprint rejected"));
-  box.append(el("p", "", "The Blueprint failed validation:"));
+  box.append(el("p", "", "The ActionWorldBlueprint failed validation:"));
   const list = el("ul");
   for (const issue of issues) list.append(el("li", "", `${issue.path}: ${issue.message}`));
   box.append(list);
@@ -70,35 +66,10 @@ function stat(cls: string, label: string): { wrap: HTMLElement; value: HTMLEleme
   return { wrap, value };
 }
 
-function sigil(blueprintId: string): HTMLElement {
-  const url = getNodeSpriteUrl(blueprintId);
-  if (url) {
-    return el("img", "card-icon", "", {
-      src: url,
-      alt: "",
-      width: "40",
-      height: "40",
-      decoding: "async"
-    });
-  }
-  const c = el("canvas");
-  const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
-  c.width = 40 * dpr;
-  c.height = 40 * dpr;
-  const ctx = c.getContext("2d");
-  if (ctx) {
-    ctx.scale(dpr, dpr);
-    drawNode(ctx, blueprintId, 20, 20, 36, 0, 0);
-  }
-  return c;
-}
-
-export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHandlers): Hud {
+export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h: HudHandlers): Hud {
   applyTheme();
   const { budgetLabel, integrityLabel, maxIntegrity } = blueprint.resources;
-  const totalWaves = blueprint.waves.length;
 
-  /* top bar */
   const top = el("header", "topbar");
   const title = el("h1", "title");
   title.append(
@@ -115,24 +86,61 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   incident.value.textContent = incidentIdFromBlueprint(blueprint.id);
   const compute = stat("compute", budgetLabel);
   const sla = stat("sla", integrityLabel);
-  const wave = stat("wave", "Wave");
+  const zoneStat = stat("zone", "Zone");
   const score = stat("score", "Score");
+  const timer = stat("time", "Time");
+
   const speed = el("div", "seg", "", { role: "radiogroup", "aria-label": "Simulation rate" });
+  const blurOnMouse = (ev: MouseEvent): void => {
+    if (ev.detail > 0 && ev.currentTarget instanceof HTMLElement) ev.currentTarget.blur();
+  };
   const speedButtons = SPEEDS.map((s) => {
     const b = el("button", "", s.label, { type: "button", role: "radio", "aria-checked": "false" });
-    b.addEventListener("click", () => h.setSpeed(s.id));
+    b.addEventListener("click", (ev) => {
+      blurOnMouse(ev);
+      h.setSpeed(s.id);
+    });
     speed.append(b);
     return b;
   });
-  const studioBtn = el("button", "studio-btn", "Blueprint", { type: "button", title: "Live Blueprint Lab & Boss Demo" });
-  studioBtn.addEventListener("click", () => h.openBlueprint());
-  const mute = el("button", "mute", "sound on", { type: "button", "aria-pressed": "false" });
-  mute.addEventListener("click", () => h.toggleMute());
-  const start = el("button", "start", VOCAB.startWave, { type: "button" });
-  start.addEventListener("click", () => h.startWave());
-  top.append(title, incident.wrap, compute.wrap, sla.wrap, wave.wrap, score.wrap, el("span", "spacer"), speed, studioBtn, mute, start);
 
-  /* stage */
+  const bossBtn = el("button", "boss-btn", VOCAB.bossDemo, { type: "button", title: "Jump directly to Origin Core Boss Arena" });
+  bossBtn.addEventListener("click", (ev) => {
+    blurOnMouse(ev);
+    h.jumpToBoss();
+  });
+  const studioBtn = el("button", "studio-btn", "Blueprint", { type: "button", title: "Live Blueprint Lab" });
+  studioBtn.addEventListener("click", (ev) => {
+    blurOnMouse(ev);
+    h.openBlueprint();
+  });
+  const mute = el("button", "mute", "sound on", { type: "button", "aria-pressed": "false" });
+  mute.addEventListener("click", (ev) => {
+    blurOnMouse(ev);
+    h.toggleMute();
+  });
+  const start = el("button", "start", VOCAB.startRun, { type: "button" });
+  start.addEventListener("click", (ev) => {
+    blurOnMouse(ev);
+    if (start.dataset.mode === "restart") h.retry();
+    else h.startRun();
+  });
+  top.append(
+    title,
+    incident.wrap,
+    compute.wrap,
+    sla.wrap,
+    zoneStat.wrap,
+    score.wrap,
+    timer.wrap,
+    el("span", "spacer"),
+    speed,
+    bossBtn,
+    studioBtn,
+    mute,
+    start
+  );
+
   const stage = el("main", "stage");
   const canvasWrap = el("div", "canvas-wrap");
   const canvas = el("canvas");
@@ -140,67 +148,77 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   const toast = el("div", "toast", "", { role: "status", "aria-live": "polite" });
   toast.hidden = true;
   canvasWrap.append(canvas, banner, toast);
-  const intelBar = el("section", "intel-bar", "", { "aria-label": "Threat telemetry intel", tabindex: "0" });
+  const intelBar = el("section", "intel-bar", "", { "aria-label": "Threat telemetry intel and controls", tabindex: "0" });
   stage.append(canvasWrap, intelBar);
 
-  /* rail */
   const rail = el("aside", "rail");
   const dockWrap = el("section");
-  dockWrap.append(el("h2", "", "Appliance Dock"));
+  dockWrap.append(el("h2", "", "Cloud Service Skills"));
   const dock = el("div", "dock");
-  const cards = blueprint.nodeTypes.map((nt, i) => {
-    const card = el("button", "card", "", { type: "button", "aria-pressed": "false" });
+
+  interface CardRefs {
+    card: HTMLElement;
+    icon: HTMLImageElement;
+    level: HTMLElement;
+    role: HTMLElement;
+    cdBar: HTMLElement;
+    upBtn: HTMLButtonElement;
+  }
+
+  const cardRefs: CardRefs[] = blueprint.skills.map((sk, i) => {
+    const card = el("div", "skill-card");
+    const castBtn = el("button", "skill-cast", "", {
+      type: "button",
+      title: `Cast ${sk.name} (${i + 1})`
+    });
+    const iconUrl = getNodeSpriteUrl(sk.id, 1) ?? "";
+    const icon = el("img", "card-icon", "", { src: iconUrl, alt: sk.name, width: "40", height: "40", decoding: "async" });
+    const headRow = el("div", "skill-head");
     const name = el("span", "name");
-    name.append(el("span", "badge", `[${i + 1}]`), document.createTextNode(nt.name));
-    const cost = el("span", "cost num", `${nt.cost}`);
-    const role = el("span", "role");
-    role.append(el("span", "code", protocolCode(nt.id)), document.createTextNode(` ${nt.damageTag} \u00b7 ${nt.role}`));
-    card.append(sigil(nt.id), name, cost, role);
-    card.addEventListener("click", () => h.arm(i + 1));
+    name.append(el("span", "badge", `[${i + 1}]`), document.createTextNode(sk.name));
+    const level = el("span", "skill-lv num", "Lv.1");
+    headRow.append(name, level);
+
+    const role = el("div", "role");
+    role.append(el("span", "code", protocolCode(sk.id)), document.createTextNode(` ${sk.damageTag} · ${sk.damage} dmg`));
+
+    const cdTrack = el("div", "cd-track");
+    const cdBar = el("div", "cd-fill");
+    cdTrack.append(cdBar);
+    castBtn.append(icon, headRow, role, cdTrack);
+    castBtn.addEventListener("click", (ev) => {
+      blurOnMouse(ev);
+      h.castSkill(i + 1);
+    });
+
+    const upBtn = el("button", "skill-up", "UPGRADE", {
+      type: "button",
+      title: `Upgrade ${sk.name} (Shift+${i + 1})`
+    });
+    upBtn.addEventListener("click", (ev) => {
+      blurOnMouse(ev);
+      h.upgradeSkill(i + 1);
+    });
+
+    card.append(castBtn, upBtn);
     dock.append(card);
-    return card;
+    return { card, icon, level, role, cdBar, upBtn };
   });
   dockWrap.append(dock);
 
-  const insp = el("section", "inspector");
-  insp.append(el("h2", "", "Telemetry"));
-  const hint = el("p", "hint", "Select a device to inspect it.");
-  const detail = el("div", "detail");
-  detail.hidden = true;
-  const dName = el("b");
-  const dLevel = el("span", "num");
-  const dRow = el("div", "row");
-  dRow.append(dName, dLevel);
-  const dDamage = el("dd", "num");
-  const dKills = el("dd", "num");
-  const dTotal = el("dd", "num");
-  const stats = el("dl", "stats");
-  for (const [label, dd] of [["Damage / shot", dDamage], ["Kills", dKills], ["Total damage", dTotal]] as const) {
-    stats.append(el("dt", "", label), dd);
-  }
-  const targeting = el("div", "seg", "", { role: "group", "aria-label": "Targeting policy" });
-  const targetButtons = TARGET_MODES.map((m) => {
-    const b = el("button", "", m, { type: "button", "aria-pressed": "false" });
-    b.addEventListener("click", () => h.setTargeting(m));
-    targeting.append(b);
-    return b;
-  });
-  const upgrade = el("button", "upgrade", VOCAB.upgrade, { type: "button" });
-  upgrade.addEventListener("click", () => h.upgrade());
-  const sell = el("button", "sell", VOCAB.dismantle, { type: "button" });
-  sell.addEventListener("click", () => h.sell());
-  const actions = el("div", "actions");
-  actions.append(upgrade, sell);
-  detail.append(dRow, stats, targeting, actions);
-  insp.append(hint, detail);
+  const controlsBox = el("section", "controls-box");
+  controlsBox.append(
+    el("h2", "", "Field Controls"),
+    el("p", "controls-line", "A/D or Arrows: Move · W/Space: Jump & Double-Jump"),
+    el("p", "controls-line", "1-4: Cast Skill · Shift+1-4 or Button: Upgrade Lv.1→3")
+  );
 
   const chron = el("section", "chronicle");
   chron.append(el("h2", "", VOCAB.chronicle));
   const log = el("ol", "", "", { "aria-live": "off" });
   chron.append(log);
-  rail.append(dockWrap, insp, chron);
+  rail.append(dockWrap, controlsBox, chron);
 
-  /* run overlay + 3 AM SRE postmortem */
   const overlay = el("div", "overlay", "", { role: "dialog", "aria-modal": "true" });
   overlay.hidden = true;
   const sheet = el("div", "sheet");
@@ -209,20 +227,20 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   const oStatus = el("p", "postmortem-status");
   const oScore = el("dd", "num");
   const oSla = el("dd", "num");
-  const oWaves = el("dd", "num");
+  const oBoss = el("dd", "num");
   const oElim = el("dd", "num");
-  const oMttm = el("dd", "num");
+  const oDur = el("dd", "num");
   const oInvested = el("dd", "num");
   const oMvp = el("dd", "num");
   const oList = el("dl");
   for (const [label, dd] of [
     ["Score", oScore],
     [integrityLabel, oSla],
-    ["Waves cleared", oWaves],
+    ["SYN Tsunami Boss", oBoss],
     ["Anomalies mitigated", oElim],
-    ["Incident duration", oMttm],
+    ["Incident duration", oDur],
     ["Compute invested", oInvested],
-    ["MVP Appliance", oMvp]
+    ["MVP Cloud Skill", oMvp]
   ] as const) {
     oList.append(el("dt", "", label), dd);
   }
@@ -242,23 +260,17 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     const md = formatPostmortemMarkdown(latestPm);
     if (!navigator.clipboard?.writeText) {
       copyPm.textContent = "Clipboard unavailable";
-      copyTimer = window.setTimeout(() => {
-        copyPm.textContent = "Copy Postmortem (.md)";
-      }, 2200);
+      copyTimer = window.setTimeout(() => { copyPm.textContent = "Copy Postmortem (.md)"; }, 2200);
       return;
     }
     void navigator.clipboard.writeText(md).then(
       () => {
         copyPm.textContent = "Copied .md!";
-        copyTimer = window.setTimeout(() => {
-          copyPm.textContent = "Copy Postmortem (.md)";
-        }, 2000);
+        copyTimer = window.setTimeout(() => { copyPm.textContent = "Copy Postmortem (.md)"; }, 2000);
       },
       () => {
         copyPm.textContent = "Copy blocked";
-        copyTimer = window.setTimeout(() => {
-          copyPm.textContent = "Copy Postmortem (.md)";
-        }, 2200);
+        copyTimer = window.setTimeout(() => { copyPm.textContent = "Copy Postmortem (.md)"; }, 2200);
       }
     );
   });
@@ -267,10 +279,6 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   shell.append(top, stage, rail, overlay);
   root.replaceChildren(shell);
 
-  /* Whole-run appliance history so dismantled appliances keep their stats in the end sheet. */
-  const runNodes = new Map<string, PlacedNode>();
-
-  /* cached updates: the DOM is touched only when a value changes */
   const cache = new Map<string, string>();
   const set = (key: string, value: string, apply: (v: string) => void): void => {
     if (cache.get(key) === value) return;
@@ -278,43 +286,99 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     apply(value);
   };
 
-  function update(view: GameView, inspector: Inspector | null): void {
-    const sim = view.sim;
-    for (const n of sim.nodes) runNodes.set(n.id, { ...n });
+  function updateIntel(view: ActionGameView): void {
+    const boss = view.sim.enemies.find((e) => e.behavior === "boss");
+    const bossKey = boss ? `${Math.round(boss.hp)}/${boss.maxHp}:${boss.engaged}` : "none";
+    const zone = zoneForX(view.sim.player.x, blueprint.physics.worldWidth);
+    set("intel", `${zone.index}:${bossKey}`, () => {
+      const head = el("span", "intel-head");
+      const tag = el("span", `intel-tag ${zone.index === 3 ? "active" : ""}`, `Z0${zone.index}`);
+      head.append(tag, el("span", "intel-title", zone.label.replace(/^ZONE 0\d \/\/ /, "")));
+      const chips = blueprint.enemyTypes.map((et) => {
+        const chip = el("span", "intel-chip");
+        const iconUrl = getThreatSpriteUrl(et.id);
+        if (iconUrl) {
+          chip.append(el("img", "intel-icon", "", { src: iconUrl, alt: "", width: "20", height: "20", decoding: "async" }));
+        }
+        chip.append(el("span", "intel-name", et.name));
+        if (et.weakTag) chip.append(el("span", "intel-weak", `Weak:${et.weakTag}`));
+        if (et.resistTag) chip.append(el("span", "intel-res", `Res:${et.resistTag}`));
+        return chip;
+      });
+      intelBar.replaceChildren(head, ...chips);
+    });
+  }
+
+  function updateLog(view: ActionGameView): void {
+    const first = view.feed[0]?.seq ?? 0;
+    const last = view.feed[view.feed.length - 1]?.seq ?? 0;
+    set("log", `${first}:${last}:${view.feed.length}`, () => {
+      log.replaceChildren(...view.feed.map((line) => el("li", line.kind === "info" ? "" : line.kind, line.text)));
+      log.scrollTop = log.scrollHeight;
+    });
+  }
+
+  function update(view: ActionGameView, skills: readonly SkillCardSummary[]): void {
+    const { sim } = view;
+    const slaPct = maxIntegrity > 0 ? Math.round((sim.integrity / maxIntegrity) * 100) : 0;
     set("compute", String(Math.round(sim.budget)), (v) => (compute.value.textContent = v));
-    set("sla", String(Math.round(sim.integrity)), (v) => (sla.value.textContent = v));
+    set("sla", String(slaPct), (v) => (sla.value.textContent = v));
     set("slaLow", String(sim.integrity <= maxIntegrity * SLA_ALARM_RATIO), (v) => sla.value.classList.toggle("low", v === "true"));
-    const current = sim.phase === "victory" ? totalWaves : Math.min(sim.currentWaveIndex + 1, totalWaves);
-    set("wave", `${current}/${totalWaves}`, (v) => (wave.value.textContent = v));
-    const waveTitle = blueprint.waves[Math.min(current, totalWaves) - 1]?.title ?? "";
+    const zone = zoneForX(sim.player.x, blueprint.physics.worldWidth);
+    set("zone", `${zone.index}/3`, (v) => (zoneStat.value.textContent = v));
     set("score", String(Math.round(sim.score)), (v) => (score.value.textContent = v));
+    set("timer", formatDuration(sim.elapsedMs), (v) => (timer.value.textContent = v));
 
     speedButtons.forEach((b, i) => {
       const id = SPEEDS[i]?.id ?? "1x";
       set(`speed${i}`, String(view.speed === id), (v) => b.setAttribute("aria-checked", v));
     });
-    const canStart = sim.phase === "idle" || sim.phase === "wave_clear";
-    set("start", String(canStart), (v) => (start.disabled = v !== "true"));
 
-    const showBanner = sim.phase === "running" && sim.waveElapsedMs < 2400;
-    set("banner", showBanner ? `WAVE ${current} // ${waveTitle}` : "", (v) => {
+    const isIdle = sim.phase === "idle";
+    set("startBtn", isIdle ? "start" : "restart", (v) => {
+      start.dataset.mode = v;
+      start.textContent = v === "start" ? VOCAB.startRun : "RESTART";
+    });
+
+    const bossBanner = view.effectsClockMs < view.effects.bossBannerUntilMs;
+    const introBanner = sim.phase === "running" && sim.elapsedMs < 2400;
+    const bannerText = bossBanner ? "ALERT // SYN TSUNAMI BOSS ENGAGED" : introBanner ? zone.label : "";
+    set("banner", bannerText, (v) => {
       banner.textContent = v;
       banner.classList.toggle("show", v !== "");
     });
+
     const toastText = view.toast && view.effectsClockMs < view.toast.untilMs ? view.toast.text : "";
     set("toast", toastText, (v) => {
       toast.textContent = v;
       toast.hidden = v === "";
     });
 
-    blueprint.nodeTypes.forEach((nt, i) => {
-      const card = cards[i];
-      if (!card) return;
-      set(`armed${i}`, String(view.buildId === nt.id), (v) => card.setAttribute("aria-pressed", v));
-      set(`poor${i}`, String(sim.budget < nt.cost), (v) => card.classList.toggle("poor", v === "true"));
+    skills.forEach((sk, i) => {
+      const ref = cardRefs[i];
+      if (!ref) return;
+      const { slot, blueprint: bp, damage, upgradeCost } = sk;
+      const cdFrac = bp.cooldownMs > 0 ? Math.min(1, Math.max(0, slot.cooldownRemainingMs / bp.cooldownMs)) : 0;
+      ref.cdBar.style.width = `${Math.round((1 - cdFrac) * 100)}%`;
+      set(`skReady${i}`, String(slot.cooldownRemainingMs <= 0), (v) => ref.card.classList.toggle("on-cd", v !== "true"));
+      set(`skTier${i}`, String(slot.level), (v) => {
+        const lv = Number(v);
+        ref.level.textContent = `Lv.${lv}/${bp.maxLevel}`;
+        ref.card.classList.toggle("tier-2", lv === 2);
+        ref.card.classList.toggle("tier-3", lv >= 3);
+        const url = getNodeSpriteUrl(bp.id, lv);
+        if (url) ref.icon.src = url;
+        ref.role.replaceChildren(
+          el("span", "code", protocolCode(bp.id)),
+          document.createTextNode(` ${bp.damageTag} · ${Math.round(damage)} dmg`)
+        );
+      });
+      const upLabel = upgradeCost === null ? VOCAB.maxLevel : `UP ${upgradeCost}`;
+      set(`skUpLabel${i}`, upLabel, (v) => (ref.upBtn.textContent = v));
+      const cantUp = upgradeCost === null || sim.budget < upgradeCost || sim.phase === "victory" || sim.phase === "defeat";
+      set(`skUpDis${i}`, String(cantUp), (v) => (ref.upBtn.disabled = v === "true"));
     });
 
-    updateInspector(view, inspector);
     updateIntel(view);
     updateLog(view);
 
@@ -332,83 +396,18 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
       }
     });
     if (over) {
-      const pm = buildPostmortem(view, blueprint, [...runNodes.values()]);
+      const pm = buildPostmortem(view, blueprint);
       latestPm = pm;
       set("oKicker", `${pm.incidentId} // 3AM SRE POSTMORTEM`, (v) => (oKicker.textContent = v));
       set("oStatus", pm.headline, (v) => (oStatus.textContent = v));
       set("oScore", String(pm.score), (v) => (oScore.textContent = v));
       set("oSla", pm.slaRemaining, (v) => (oSla.textContent = v));
-      set("oWaves", pm.wavesCleared, (v) => (oWaves.textContent = v));
+      set("oBoss", pm.bossStatus, (v) => (oBoss.textContent = v));
       set("oElim", String(pm.anomaliesMitigated), (v) => (oElim.textContent = v));
-      set("oMttm", pm.durationLabel, (v) => (oMttm.textContent = v));
+      set("oDur", pm.durationLabel, (v) => (oDur.textContent = v));
       set("oInvested", String(pm.computeInvested), (v) => (oInvested.textContent = v));
-      set("oMvp", pm.mvpAppliance, (v) => (oMvp.textContent = v));
+      set("oMvp", pm.mvpSkill, (v) => (oMvp.textContent = v));
     }
-  }
-
-  function updateIntel(view: GameView): void {
-    const sim = view.sim;
-    const waveIdx =
-      sim.phase === "victory" ? Math.max(0, totalWaves - 1) : Math.min(sim.currentWaveIndex, Math.max(0, totalWaves - 1));
-    const tagMode = sim.phase === "victory" ? "cleared" : sim.phase === "running" ? "active" : "next";
-    set("intel", `${waveIdx}:${tagMode}`, () => {
-      const wb = blueprint.waves[waveIdx];
-      if (!wb) {
-        intelBar.replaceChildren();
-        return;
-      }
-      const tagLabel =
-        tagMode === "cleared" ? "CLEARED" : tagMode === "active" ? `ACTIVE W${wb.waveNumber}` : `NEXT W${wb.waveNumber}`;
-      const head = el("span", "intel-head");
-      head.append(el("span", `intel-tag ${tagMode}`, tagLabel), el("span", "intel-title", wb.title));
-      const counts = new Map<string, number>();
-      for (const g of wb.groups) counts.set(g.threatTypeId, (counts.get(g.threatTypeId) ?? 0) + g.count);
-      const chips = [...counts.entries()].map(([id, count]) => {
-        const tb = blueprint.threatTypes.find((t) => t.id === id);
-        const chip = el("span", "intel-chip");
-        const iconUrl = getThreatSpriteUrl(id);
-        if (iconUrl) {
-          chip.append(el("img", "intel-icon", "", { src: iconUrl, alt: "", width: "20", height: "20", decoding: "async" }));
-        }
-        chip.append(el("span", "intel-name", `${tb?.name ?? id} \u00d7${count}`));
-        if (tb?.weakTag) chip.append(el("span", "intel-weak", `Weak:${tb.weakTag}`));
-        if (tb?.resistTag) chip.append(el("span", "intel-res", `Res:${tb.resistTag}`));
-        return chip;
-      });
-      intelBar.replaceChildren(head, ...chips);
-    });
-  }
-
-  function updateInspector(view: GameView, i: Inspector | null): void {
-    set("inspOn", String(i !== null), (v) => {
-      hint.hidden = v === "true";
-      detail.hidden = v !== "true";
-    });
-    if (!i) return;
-    set("dName", i.name, (v) => (dName.textContent = v));
-    set("dLevel", `Lv ${i.node.level}/${i.blueprint.maxLevel}`, (v) => (dLevel.textContent = v));
-    set("dDamage", i.damage.toFixed(1), (v) => (dDamage.textContent = v));
-    set("dKills", String(i.node.kills), (v) => (dKills.textContent = v));
-    set("dTotal", String(Math.round(i.node.totalDamageDealt)), (v) => (dTotal.textContent = v));
-    targetButtons.forEach((b, k) => {
-      set(`mode${k}`, String(i.node.targetingMode === TARGET_MODES[k]), (v) => b.setAttribute("aria-pressed", v));
-    });
-    const upLabel = i.upgradeCost === null ? VOCAB.maxLevel : `${VOCAB.upgrade} ${i.upgradeCost}`;
-    set("upLabel", upLabel, (v) => (upgrade.textContent = v));
-    const cannot = i.upgradeCost === null || view.sim.budget < i.upgradeCost;
-    set("upOff", String(cannot), (v) => (upgrade.disabled = v === "true"));
-    set("sellLabel", `${VOCAB.dismantle} +${Math.round(i.refund)}`, (v) => (sell.textContent = v));
-  }
-
-  function updateLog(view: GameView): void {
-    const first = view.feed[0]?.seq ?? 0;
-    const last = view.feed[view.feed.length - 1]?.seq ?? 0;
-    set("log", `${first}:${last}:${view.feed.length}`, () => {
-      log.replaceChildren(
-        ...view.feed.map((line) => el("li", line.kind === "info" ? "" : line.kind, line.text))
-      );
-      log.scrollTop = log.scrollHeight;
-    });
   }
 
   function setMuted(muted: boolean): void {
@@ -417,7 +416,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   }
 
   function resetRun(): void {
-    runNodes.clear();
+    cache.clear();
   }
 
   return { canvas, stage: canvasWrap, update, setMuted, resetRun };

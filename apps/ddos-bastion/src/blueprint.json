@@ -1,189 +1,186 @@
 {
-  "id": "ddos-bastion-v1",
-  "title": "DDoS Bastion // 3AM NOC Defense",
+  "id": "ddos-bastion-v2",
+  "title": "DDoS Bastion // 3AM NOC Perimeter Run",
   "domain": "cloud-sre",
+  "mode": "side-scroll-2d",
   "resources": {
     "budgetLabel": "Compute",
     "integrityLabel": "SLA %",
-    "startingBudget": 250,
+    "startingBudget": 120,
     "maxIntegrity": 100
   },
-  "map": {
-    "width": 14,
-    "height": 9,
-    "routes": [
-      [
-        { "x": 0, "y": 1 },
-        { "x": 5, "y": 1 },
-        { "x": 5, "y": 4 },
-        { "x": 10, "y": 4 },
-        { "x": 10, "y": 2 },
-        { "x": 13, "y": 2 }
-      ],
-      [
-        { "x": 0, "y": 7 },
-        { "x": 5, "y": 7 },
-        { "x": 5, "y": 4 },
-        { "x": 10, "y": 4 },
-        { "x": 10, "y": 6 },
-        { "x": 13, "y": 6 }
-      ]
-    ],
-    "blockedCells": [
-      { "x": 2, "y": 4 },
-      { "x": 7, "y": 2 },
-      { "x": 8, "y": 6 },
-      { "x": 12, "y": 4 }
-    ]
+  "physics": {
+    "worldWidth": 3600,
+    "worldHeight": 640,
+    "gravity": 1550,
+    "moveSpeed": 310,
+    "jumpVelocity": -580,
+    "maxFallSpeed": 780,
+    "coyoteMs": 110,
+    "jumpBufferMs": 120,
+    "maxJumps": 2
   },
-  "nodeTypes": [
+  "spawn": { "x": 80, "y": 496 },
+  "goal": { "x": 3440, "y": 436, "width": 84, "height": 104 },
+  "platforms": [
+    { "x": 0, "y": 540, "width": 620, "height": 100 },
+    { "x": 250, "y": 445, "width": 170, "height": 24 },
+    { "x": 510, "y": 370, "width": 165, "height": 24 },
+    { "x": 710, "y": 540, "width": 490, "height": 100 },
+    { "x": 830, "y": 435, "width": 190, "height": 24 },
+    { "x": 1270, "y": 540, "width": 440, "height": 100 },
+    { "x": 1340, "y": 420, "width": 270, "height": 24 },
+    { "x": 1520, "y": 300, "width": 230, "height": 24 },
+    { "x": 1770, "y": 470, "width": 140, "height": 24 },
+    { "x": 1960, "y": 540, "width": 460, "height": 100 },
+    { "x": 2030, "y": 415, "width": 280, "height": 24 },
+    { "x": 2170, "y": 295, "width": 210, "height": 24 },
+    { "x": 2480, "y": 540, "width": 1120, "height": 100 },
+    { "x": 2620, "y": 425, "width": 180, "height": 24 },
+    { "x": 2920, "y": 385, "width": 200, "height": 24 },
+    { "x": 3220, "y": 425, "width": 170, "height": 24 }
+  ],
+  "skills": [
     {
       "id": "edge_cdn",
-      "name": "Edge CDN Cache",
-      "role": "rapid-cache-hit",
-      "cost": 60,
-      "range": 2.7,
-      "fireIntervalMs": 420,
-      "damage": 16,
+      "name": "Edge CDN",
+      "kind": "dash_shield",
+      "cooldownMs": 1500,
+      "damage": 34,
       "damageTag": "cache",
-      "maxLevel": 3,
+      "range": 150,
+      "durationMs": 900,
+      "upgradeBaseCost": 75,
       "upgradeCostScale": 1.5,
-      "upgradeDamageScale": 1.45
+      "upgradeDamageScale": 1.45,
+      "maxLevel": 3
     },
     {
       "id": "rate_limiter",
       "name": "Token Bucket Limiter",
-      "role": "throttle-splash",
-      "cost": 80,
-      "range": 2.5,
-      "fireIntervalMs": 850,
-      "damage": 14,
+      "kind": "slow_nova",
+      "cooldownMs": 2600,
+      "damage": 32,
       "damageTag": "throttle",
-      "slowFactor": 0.5,
-      "slowDurationMs": 1500,
-      "splashRadius": 1.4,
-      "maxLevel": 3,
+      "range": 190,
+      "durationMs": 650,
+      "slowFactor": 0.45,
+      "slowDurationMs": 2400,
+      "upgradeBaseCost": 85,
       "upgradeCostScale": 1.55,
-      "upgradeDamageScale": 1.35
+      "upgradeDamageScale": 1.4,
+      "maxLevel": 3
     },
     {
       "id": "waf_engine",
       "name": "WAF Rule Engine",
-      "role": "deep-packet-inspect",
-      "cost": 95,
-      "range": 3.6,
-      "fireIntervalMs": 1050,
-      "damage": 46,
+      "kind": "pierce_beam",
+      "cooldownMs": 1800,
+      "damage": 54,
       "damageTag": "inspect",
-      "maxLevel": 3,
+      "range": 680,
+      "durationMs": 500,
+      "upgradeBaseCost": 95,
       "upgradeCostScale": 1.6,
-      "upgradeDamageScale": 1.5
+      "upgradeDamageScale": 1.45,
+      "maxLevel": 3
     },
     {
       "id": "elastic_pool",
       "name": "Elastic Worker Pool",
-      "role": "burst-autoscaler",
-      "cost": 120,
-      "range": 3.1,
-      "fireIntervalMs": 1500,
-      "damage": 68,
+      "kind": "homing_volley",
+      "cooldownMs": 3000,
+      "damage": 46,
       "damageTag": "compute",
-      "splashRadius": 1.7,
-      "maxLevel": 3,
+      "range": 640,
+      "durationMs": 1600,
+      "upgradeBaseCost": 110,
       "upgradeCostScale": 1.65,
-      "upgradeDamageScale": 1.45
+      "upgradeDamageScale": 1.45,
+      "maxLevel": 3
     }
   ],
-  "threatTypes": [
+  "enemyTypes": [
     {
       "id": "bot_scraper",
-      "name": "Bot Scraper Swarm",
-      "maxHp": 44,
-      "speed": 1.55,
-      "reward": 12,
-      "integrityLoss": 5,
+      "name": "Bot Scraper",
+      "behavior": "patrol",
+      "maxHp": 46,
+      "speed": 95,
+      "contactDamage": 10,
+      "reward": 22,
       "armor": 0,
-      "weakTag": "cache"
+      "weakTag": "cache",
+      "width": 40,
+      "height": 40
     },
     {
       "id": "cache_stampede",
       "name": "Cache Stampede",
-      "maxHp": 82,
-      "speed": 1.9,
-      "reward": 18,
-      "integrityLoss": 8,
+      "behavior": "charger",
+      "maxHp": 78,
+      "speed": 145,
+      "contactDamage": 14,
+      "reward": 32,
       "armor": 1,
       "weakTag": "throttle",
-      "resistTag": "cache"
+      "resistTag": "cache",
+      "width": 46,
+      "height": 44
     },
     {
       "id": "sqli_payload",
       "name": "SQLi Payload",
-      "maxHp": 185,
-      "speed": 0.9,
-      "reward": 30,
-      "integrityLoss": 12,
+      "behavior": "turret",
+      "maxHp": 120,
+      "speed": 0,
+      "contactDamage": 16,
+      "reward": 45,
       "armor": 5,
       "weakTag": "inspect",
-      "resistTag": "throttle"
+      "resistTag": "throttle",
+      "width": 48,
+      "height": 52
     },
     {
       "id": "syn_tsunami",
       "name": "SYN Flood Tsunami",
-      "maxHp": 460,
-      "speed": 0.75,
-      "reward": 80,
-      "integrityLoss": 25,
-      "armor": 7,
+      "behavior": "boss",
+      "maxHp": 560,
+      "speed": 105,
+      "contactDamage": 22,
+      "reward": 160,
+      "armor": 6,
       "weakTag": "compute",
-      "resistTag": "cache"
+      "resistTag": "cache",
+      "width": 96,
+      "height": 96
     }
   ],
-  "waves": [
-    {
-      "waveNumber": 1,
-      "title": "03:00 Bot Crawl Spike",
-      "clearBonus": 55,
-      "groups": [
-        { "threatTypeId": "bot_scraper", "count": 7, "intervalMs": 900, "routeIndex": 0 }
-      ]
-    },
-    {
-      "waveNumber": 2,
-      "title": "03:08 Cache Miss Storm",
-      "clearBonus": 75,
-      "groups": [
-        { "threatTypeId": "bot_scraper", "count": 6, "intervalMs": 800, "routeIndex": 0 },
-        { "threatTypeId": "cache_stampede", "count": 4, "intervalMs": 1050, "delayMs": 1400, "routeIndex": 1 }
-      ]
-    },
-    {
-      "waveNumber": 3,
-      "title": "03:17 Coordinated SQLi Probe",
-      "clearBonus": 95,
-      "groups": [
-        { "threatTypeId": "bot_scraper", "count": 6, "intervalMs": 750, "routeIndex": 1 },
-        { "threatTypeId": "sqli_payload", "count": 3, "intervalMs": 1700, "delayMs": 1200, "routeIndex": 0 }
-      ]
-    },
-    {
-      "waveNumber": 4,
-      "title": "03:29 Dual-Ingress Flood",
-      "clearBonus": 130,
-      "groups": [
-        { "threatTypeId": "cache_stampede", "count": 7, "intervalMs": 850, "routeIndex": 0 },
-        { "threatTypeId": "sqli_payload", "count": 4, "intervalMs": 1650, "delayMs": 900, "routeIndex": 1 }
-      ]
-    },
-    {
-      "waveNumber": 5,
-      "title": "03:44 Tier-0 SYN Tsunami",
-      "clearBonus": 220,
-      "groups": [
-        { "threatTypeId": "cache_stampede", "count": 6, "intervalMs": 750, "routeIndex": 0 },
-        { "threatTypeId": "sqli_payload", "count": 4, "intervalMs": 1500, "delayMs": 900, "routeIndex": 1 },
-        { "threatTypeId": "syn_tsunami", "count": 3, "intervalMs": 2800, "delayMs": 2600, "routeIndex": 0 }
-      ]
-    }
+  "enemies": [
+    { "id": "z1-bot-1", "enemyTypeId": "bot_scraper", "x": 360, "y": 500, "patrolMinX": 220, "patrolMaxX": 590 },
+    { "id": "z1-bot-2", "enemyTypeId": "bot_scraper", "x": 880, "y": 500, "patrolMinX": 730, "patrolMaxX": 1170 },
+    { "id": "z1-bot-3", "enemyTypeId": "bot_scraper", "x": 880, "y": 395, "patrolMinX": 835, "patrolMaxX": 1015 },
+    { "id": "z2-stamp-1", "enemyTypeId": "cache_stampede", "x": 1440, "y": 496, "patrolMinX": 1280, "patrolMaxX": 1690 },
+    { "id": "z2-sqli-1", "enemyTypeId": "sqli_payload", "x": 1520, "y": 368, "patrolMinX": 1510, "patrolMaxX": 1580 },
+    { "id": "z2-stamp-2", "enemyTypeId": "cache_stampede", "x": 2120, "y": 496, "patrolMinX": 1970, "patrolMaxX": 2400 },
+    { "id": "z2-sqli-2", "enemyTypeId": "sqli_payload", "x": 2220, "y": 363, "patrolMinX": 2210, "patrolMaxX": 2280 },
+    { "id": "z3-escort", "enemyTypeId": "cache_stampede", "x": 2580, "y": 496, "patrolMinX": 2500, "patrolMaxX": 2840 },
+    { "id": "z3-boss", "enemyTypeId": "syn_tsunami", "x": 3200, "y": 444, "patrolMinX": 2740, "patrolMaxX": 3400 }
+  ],
+  "pickups": [
+    { "id": "pk-z1-1", "x": 295, "y": 412, "value": 20 },
+    { "id": "pk-z1-2", "x": 365, "y": 412, "value": 20 },
+    { "id": "pk-z1-3", "x": 585, "y": 335, "value": 25 },
+    { "id": "pk-z1-4", "x": 665, "y": 410, "value": 20 },
+    { "id": "pk-z1-5", "x": 920, "y": 398, "value": 25 },
+    { "id": "pk-z2-1", "x": 1420, "y": 385, "value": 30 },
+    { "id": "pk-z2-2", "x": 1600, "y": 265, "value": 45, "heal": 15 },
+    { "id": "pk-z2-3", "x": 1670, "y": 265, "value": 45 },
+    { "id": "pk-z2-4", "x": 1840, "y": 430, "value": 25 },
+    { "id": "pk-z2-5", "x": 2230, "y": 260, "value": 45, "heal": 15 },
+    { "id": "pk-z2-6", "x": 2310, "y": 260, "value": 45 },
+    { "id": "pk-z3-1", "x": 2705, "y": 390, "value": 35, "heal": 20 },
+    { "id": "pk-z3-2", "x": 3020, "y": 350, "value": 35, "heal": 20 }
   ]
 }

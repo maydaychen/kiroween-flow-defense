@@ -4,3 +4,6 @@ export * from "./validator.js";
 export * from "./combat.js";
 export * from "./commands.js";
 export * from "./simulation.js";
+export * from "./action-types.js";
+export * from "./action-validator.js";
+export * from "./action-sim.js";

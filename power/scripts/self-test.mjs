@@ -25,6 +25,103 @@ const PLUGIN_ALLOWED_KEYS = new Set([
   "extensions"
 ]);
 
+const ACTION_BLUEPRINT_FIXTURE = {
+  id: "self-test-platformer",
+  title: "Self-Test 2D Action Stage",
+  domain: "test-platformer",
+  mode: "side-scroll-2d",
+  resources: {
+    budgetLabel: "Compute",
+    integrityLabel: "SLA %",
+    startingBudget: 120,
+    maxIntegrity: 100
+  },
+  physics: {
+    worldWidth: 1600,
+    worldHeight: 600,
+    gravity: 1450,
+    moveSpeed: 310,
+    jumpVelocity: -560,
+    maxFallSpeed: 820,
+    coyoteMs: 110,
+    jumpBufferMs: 120,
+    maxJumps: 2
+  },
+  spawn: { x: 80, y: 460 },
+  goal: { x: 1460, y: 420, width: 64, height: 80 },
+  platforms: [
+    { x: 0, y: 500, width: 1600, height: 100 },
+    { x: 320, y: 380, width: 240, height: 24 }
+  ],
+  skills: [
+    {
+      id: "edge_cdn",
+      name: "Edge CDN Dash",
+      kind: "dash_shield",
+      cooldownMs: 1400,
+      damage: 28,
+      damageTag: "cache",
+      range: 140,
+      durationMs: 260,
+      upgradeBaseCost: 60,
+      upgradeCostScale: 1.5,
+      upgradeDamageScale: 1.4,
+      maxLevel: 3
+    },
+    {
+      id: "rate_limiter",
+      name: "Throttle Nova",
+      kind: "slow_nova",
+      cooldownMs: 2200,
+      damage: 20,
+      damageTag: "throttle",
+      range: 180,
+      durationMs: 400,
+      slowFactor: 0.5,
+      slowDurationMs: 1600,
+      upgradeBaseCost: 70,
+      upgradeCostScale: 1.5,
+      upgradeDamageScale: 1.35,
+      maxLevel: 3
+    }
+  ],
+  enemyTypes: [
+    {
+      id: "bot_patrol",
+      name: "Bot Patrol",
+      behavior: "patrol",
+      maxHp: 50,
+      speed: 90,
+      contactDamage: 10,
+      reward: 20,
+      armor: 0,
+      weakTag: "cache",
+      width: 36,
+      height: 36
+    },
+    {
+      id: "stage_boss",
+      name: "Stage Boss",
+      behavior: "boss",
+      maxHp: 240,
+      speed: 75,
+      contactDamage: 20,
+      reward: 100,
+      armor: 2,
+      weakTag: "throttle",
+      width: 64,
+      height: 64
+    }
+  ],
+  enemies: [
+    { enemyTypeId: "bot_patrol", x: 420, y: 464, patrolMinX: 300, patrolMaxX: 600 },
+    { enemyTypeId: "stage_boss", x: 1260, y: 436, patrolMinX: 1120, patrolMaxX: 1420 }
+  ],
+  pickups: [
+    { x: 380, y: 340, value: 40, heal: 10 }
+  ]
+};
+
 function assertManifestValid() {
   const pluginPath = path.join(powerRoot, "plugin.json");
   const plugin = JSON.parse(fs.readFileSync(pluginPath, "utf-8"));
@@ -122,6 +219,7 @@ async function testMcpServer() {
   const toolNames = listed.result?.tools?.map((t) => t.name) ?? [];
   assert.deepEqual(toolNames, ["validate_world_blueprint", "analyze_wave_balance", "inspect_app_contract"]);
 
+  // Grid-flow mode checks
   const validateResp = await sendRpc(3, "tools/call", {
     name: "validate_world_blueprint",
     arguments: { blueprintPath: templatePath }
@@ -129,6 +227,7 @@ async function testMcpServer() {
   assert.equal(validateResp.result?.isError, false);
   const validatePayload = JSON.parse(validateResp.result.content[0].text);
   assert.equal(validatePayload.valid, true);
+  assert.equal(validatePayload.metrics.mode, "grid-flow");
   assert.ok(validatePayload.metrics.buildableCells > 0);
 
   const balanceResp = await sendRpc(4, "tools/call", {
@@ -147,14 +246,67 @@ async function testMcpServer() {
   assert.equal(contractResp.result?.isError, false);
   const contractPayload = JSON.parse(contractResp.result.content[0].text);
   assert.equal(typeof contractPayload.exists, "boolean");
+  assert.equal(contractPayload.mode, "grid-flow");
   assert.ok(Array.isArray(contractPayload.missing));
+
+  // Side-scroll-2d action mode checks
+  const validateActionResp = await sendRpc(6, "tools/call", {
+    name: "validate_world_blueprint",
+    arguments: { blueprint: ACTION_BLUEPRINT_FIXTURE }
+  });
+  assert.equal(validateActionResp.result?.isError, false);
+  const validateActionPayload = JSON.parse(validateActionResp.result.content[0].text);
+  assert.equal(validateActionPayload.valid, true);
+  assert.equal(validateActionPayload.metrics.mode, "side-scroll-2d");
+  assert.equal(validateActionPayload.metrics.platformCount, 2);
+  assert.equal(validateActionPayload.metrics.bossCount, 1);
+
+  const invalidActionResp = await sendRpc(7, "tools/call", {
+    name: "validate_world_blueprint",
+    arguments: {
+      blueprint: {
+        ...ACTION_BLUEPRINT_FIXTURE,
+        platforms: [],
+        enemies: [
+          { enemyTypeId: "bot_patrol", x: 420, y: 464, patrolMinX: "bad" },
+          { id: "enemy-1", enemyTypeId: "stage_boss", x: 1260, y: 436 }
+        ]
+      }
+    }
+  });
+  assert.equal(invalidActionResp.result?.isError, false);
+  const invalidActionPayload = JSON.parse(invalidActionResp.result.content[0].text);
+  assert.equal(invalidActionPayload.valid, false);
+  assert.ok(invalidActionPayload.issues.some((i) => i.code === "EMPTY_PLATFORMS"));
+  assert.ok(invalidActionPayload.issues.some((i) => i.code === "INVALID_PATROL_RANGE"));
+  assert.ok(invalidActionPayload.issues.some((i) => i.code === "DUPLICATE_ENEMY_ID"));
+
+  const balanceActionResp = await sendRpc(8, "tools/call", {
+    name: "analyze_wave_balance",
+    arguments: { blueprint: ACTION_BLUEPRINT_FIXTURE }
+  });
+  assert.equal(balanceActionResp.result?.isError, false);
+  const balanceActionPayload = JSON.parse(balanceActionResp.result.content[0].text);
+  assert.equal(balanceActionPayload.valid, true);
+  assert.equal(balanceActionPayload.mode, "side-scroll-2d");
+  assert.equal(balanceActionPayload.skillEfficiency.length, 2);
+  assert.equal(balanceActionPayload.stageSummary.bossCount, 1);
+
+  const bastionContractResp = await sendRpc(9, "tools/call", {
+    name: "inspect_app_contract",
+    arguments: { appSlug: "ddos-bastion" }
+  });
+  assert.equal(bastionContractResp.result?.isError, false);
+  const bastionContract = JSON.parse(bastionContractResp.result.content[0].text);
+  assert.equal(bastionContract.exists, true);
+  assert.ok(Array.isArray(bastionContract.missing));
 
   child.stdin.end();
   const exitCode = await new Promise((resolve) => child.on("close", resolve));
   assert.equal(exitCode, 0, `MCP server exited with code ${exitCode}; stderr=${stderr}`);
   assert.equal(stderr.trim(), "", `Unexpected MCP server stderr: ${stderr}`);
 
-  console.log("[PASS] MCP stdio server initialize, tools/list, and 3 tools/call tests passed.");
+  console.log("[PASS] MCP stdio server initialize, tools/list, and dual-mode tools/call tests passed.");
 }
 
 assertManifestValid();

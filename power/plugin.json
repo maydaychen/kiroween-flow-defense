@@ -2,8 +2,8 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "flow-defense-power",
   "displayName": "Flow Defense App Summoner",
-  "version": "1.0.0",
-  "description": "Kiro Power for generating, validating, and balancing dual-domain tower/flow defense web apps powered by @kiroween/flow-defense-core.",
+  "version": "1.1.0",
+  "description": "Dual-mode Kiro Power for generating, validating, and balancing decoupled grid-flow tower defense and side-scroll-2d cyber action platformer web apps powered by @kiroween/flow-defense-core.",
   "author": {
     "name": "Kiroween Flow Defense Contributors"
   },
@@ -11,6 +11,8 @@
   "keywords": [
     "flow-defense",
     "tower-defense",
+    "action-platformer",
+    "side-scroll-2d",
     "blueprint",
     "crypt-warden",
     "ddos-bastion",

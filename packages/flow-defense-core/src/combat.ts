@@ -67,18 +67,42 @@ export function selectPrimaryTarget(
   return best;
 }
 
-function computeActualDamage(
+/** Structural target contract shared by grid-flow threats and action enemies. */
+export interface DamageTargetSpec {
+  armor: number;
+  weakTag?: string;
+  resistTag?: string;
+}
+
+/** Computes post-multiplier, post-armor damage (weakTag=1.5x, resistTag=0.5x, min 1). */
+export function computeActualDamage(
   rawDamage: number,
   damageTag: string,
-  threatBp: ThreatBlueprint
+  target: DamageTargetSpec
 ): number {
   let multiplier = 1;
-  if (threatBp.weakTag === damageTag) {
+  if (target.weakTag === damageTag) {
     multiplier = 1.5;
-  } else if (threatBp.resistTag === damageTag) {
+  } else if (target.resistTag === damageTag) {
     multiplier = 0.5;
   }
-  return Math.max(1, Math.round(rawDamage * multiplier - threatBp.armor));
+  return Math.max(1, Math.round(rawDamage * multiplier - target.armor));
+}
+
+/** Computes the resource cost required to upgrade a skill from `currentLevel` to `currentLevel + 1`. */
+export function getSkillUpgradeCost(
+  bp: { upgradeBaseCost: number; upgradeCostScale: number },
+  currentLevel: number
+): number {
+  return Math.max(1, Math.round(bp.upgradeBaseCost * Math.pow(bp.upgradeCostScale, Math.max(0, currentLevel - 1))));
+}
+
+/** Computes effective base damage for a skill at `level`. */
+export function getSkillDamage(
+  bp: { damage: number; upgradeDamageScale: number },
+  level: number
+): number {
+  return bp.damage * Math.pow(bp.upgradeDamageScale, Math.max(0, level - 1));
 }
 
 /** Executes one shot from `node` against `primary` (and optional splash targets). */

@@ -28,7 +28,6 @@ export interface FmOptions {
   modIndex0: number;
   modIndex1?: number;
   carrierType?: OscillatorType;
-  /** Optional output lowpass cutoff. */
   filterHz?: number;
   durMs: number;
   gain: number;
@@ -50,7 +49,6 @@ export interface NoiseOptions {
   delayMs?: number;
 }
 
-/** Voice building blocks handed to the palette. Panning is applied per request by the engine. */
 export interface Synth {
   tone(opts: ToneOptions): void;
   fm(opts: FmOptions): void;
@@ -59,39 +57,34 @@ export interface Synth {
 
 export type Voice = (s: Synth) => void;
 
-/** Seamless looped atmosphere bed: filtered pink noise plus a quiet sine drone. */
 export interface AmbienceConfig {
   noise: {
     filters: readonly { type: BiquadFilterType; hz: number; q?: number }[];
     gain: number;
-    /** Slow sweep of the last filter cutoff. `lfoDepth` is a fraction of that cutoff. */
     lfoHz?: number;
     lfoDepth?: number;
   };
   drone: {
     partials: readonly { hz: number; gain: number }[];
     lowpassHz: number;
-    /** Slow amplitude wobble. `lfoDepth` is a fraction of each partial gain. */
     lfoHz?: number;
     lfoDepth?: number;
   };
 }
 
 export interface AudioProfile {
-  /** Concurrent `node_fired` / `threat_eliminated` voice cap. */
   voiceCap: number;
-  /** Generated reverb impulse response and its return level. */
   reverb: { seconds: number; preDelayMs: number; level: number };
   ambience: AmbienceConfig;
   placed: Voice;
-  /** One cue per device id. Ids without an entry stay silent. */
   fired: Readonly<Record<string, Voice>>;
   leaked: Voice;
   cleared: Voice;
   waveStarted: Voice;
   upgraded: Voice;
   sold: Voice;
-  /** `step` counts played eliminations so the wisps walk a pentatonic scale. */
+  jumped: Voice;
+  hit: Voice;
   eliminated(s: Synth, step: number): void;
   victory: Voice;
   defeat: Voice;
@@ -99,19 +92,15 @@ export interface AudioProfile {
 
 const PAN_LIMIT = 0.65;
 
-/** Maps a grid column to a stereo position inside [-0.65, 0.65]. Invalid input stays centered. */
-export function cellToPan(x: number, mapWidth: number): number {
-  if (!Number.isFinite(x) || !Number.isFinite(mapWidth) || mapWidth <= 1) return 0;
-  const unit = Math.max(-1, Math.min(1, ((x + 0.5) / mapWidth) * 2 - 1));
+/** Maps a world X coordinate (or grid column) to a stereo pan inside [-0.65, 0.65]. */
+export function cellToPan(x: number, spanWidth: number): number {
+  if (!Number.isFinite(x) || !Number.isFinite(spanWidth) || spanWidth <= 1) return 0;
+  const unit = Math.max(-1, Math.min(1, (x / spanWidth) * 2 - 1));
   return unit * PAN_LIMIT;
 }
 
 const BLIPS = [880, 1046, 1175, 1318];
 
-/**
- * Bastion palette. Cue lengths sit inside the requirement ranges (each includes the 25 ms release tail):
- * rack latch 60 ms, CDN 145 ms, WAF 85 ms, throttle 235 ms, pool 230 ms, SLA alarm 780 ms, all-green chime 460 ms.
- */
 export const BASTION_AUDIO: AudioProfile = {
   voiceCap: 16,
   reverb: { seconds: 0.28, preDelayMs: 2, level: 0.16 },
@@ -134,9 +123,8 @@ export const BASTION_AUDIO: AudioProfile = {
     }
   },
   placed(s) {
-    s.noise({ color: "white", type: "bandpass", f0: 4200, q: 6, durMs: 14, gain: 0.26, attackMs: 1 });
-    s.noise({ color: "white", type: "bandpass", f0: 1950, q: 4, durMs: 22, gain: 0.24, attackMs: 1, delayMs: 16 });
-    s.tone({ f0: 210, f1: 95, type: "sine", durMs: 48, gain: 0.35, attackMs: 2, reverbSend: 0.18 });
+    s.noise({ color: "white", type: "bandpass", f0: 4200, q: 6, durMs: 14, gain: 0.24, attackMs: 1 });
+    s.tone({ f0: 720, f1: 1180, type: "sine", durMs: 48, gain: 0.26, attackMs: 2, reverbSend: 0.18 });
   },
   fired: {
     edge_cdn: (s) => {
@@ -191,8 +179,13 @@ export const BASTION_AUDIO: AudioProfile = {
     });
   },
   sold(s) {
-    s.tone({ f0: 420, f1: 140, type: "triangle", durMs: 210, gain: 0.16, filter: { type: "lowpass", f0: 1200, f1: 300 } });
-    s.noise({ color: "white", type: "bandpass", f0: 1800, q: 3, durMs: 18, gain: 0.1, attackMs: 1 });
+    s.tone({ f0: 420, f1: 140, type: "triangle", durMs: 140, gain: 0.12, filter: { type: "lowpass", f0: 1200, f1: 300 } });
+  },
+  jumped(s) {
+    s.tone({ f0: 260, f1: 590, type: "triangle", durMs: 110, gain: 0.14, attackMs: 4, reverbSend: 0.12 });
+  },
+  hit(s) {
+    s.noise({ color: "white", type: "bandpass", f0: 2400, q: 3, durMs: 36, gain: 0.11, attackMs: 1 });
   },
   eliminated(s, step) {
     const f = BLIPS[step % BLIPS.length] ?? 880;
@@ -222,8 +215,6 @@ export const BASTION_AUDIO: AudioProfile = {
   }
 };
 
-/* ---- Generated buffers ---- */
-
 export function makeWhite(c: AudioContext): AudioBuffer {
   const len = Math.floor(c.sampleRate * 1.5);
   const buf = c.createBuffer(1, len, c.sampleRate);
@@ -232,7 +223,6 @@ export function makeWhite(c: AudioContext): AudioBuffer {
   return buf;
 }
 
-/** Kellet-filtered pink noise, peak-normalized, with a cosine crossfade so `loop = true` never clicks. */
 export function makePink(c: AudioContext): AudioBuffer {
   const len = Math.floor(c.sampleRate * 4);
   const fade = 2048;
@@ -253,7 +243,6 @@ export function makePink(c: AudioContext): AudioBuffer {
   const buf = c.createBuffer(1, len, c.sampleRate);
   const d = buf.getChannelData(0);
   d.set(raw.subarray(0, len));
-  // Blend the continuation of the stream (raw[len + i]) into the head so the loop seam is continuous.
   for (let i = 0; i < fade; i += 1) {
     const a = (i / fade) * (Math.PI / 2);
     d[i] = (raw[i] ?? 0) * Math.sin(a) + (raw[len + i] ?? 0) * Math.cos(a);
@@ -265,7 +254,6 @@ export function makePink(c: AudioContext): AudioBuffer {
   return buf;
 }
 
-/** Stereo damped impulse response: uncorrelated noise, exponential decay, one-pole darkening, short pre-delay. */
 export function makeImpulse(c: AudioContext, seconds: number, preDelayMs: number): AudioBuffer {
   const sr = c.sampleRate;
   const pre = Math.floor((sr * preDelayMs) / 1000);
@@ -284,8 +272,6 @@ export function makeImpulse(c: AudioContext, seconds: number, preDelayMs: number
   return buf;
 }
 
-/* ---- Atmosphere bed ---- */
-
 export interface AmbienceSession {
   gain: GainNode;
   nodes: AudioNode[];
@@ -293,7 +279,6 @@ export interface AmbienceSession {
   torn: boolean;
 }
 
-/** Builds and starts the atmosphere bed into `out`. Returns null if the graph could not be built. */
 export function buildAmbience(c: AudioContext, out: AudioNode, buf: AudioBuffer, cfg: AmbienceConfig, fadeInS: number): AmbienceSession | null {
   const nodes: AudioNode[] = [];
   const sources: AudioScheduledSourceNode[] = [];
@@ -372,17 +357,9 @@ export function teardownAmbience(session: AmbienceSession | null): void {
   if (!session || session.torn) return;
   session.torn = true;
   for (const s of session.sources) {
-    try {
-      s.stop();
-    } catch {
-      // Never started or already stopped.
-    }
+    try { s.stop(); } catch { /* Already stopped. */ }
   }
   for (const n of session.nodes) {
-    try {
-      n.disconnect();
-    } catch {
-      // Already disconnected.
-    }
+    try { n.disconnect(); } catch { /* Already disconnected. */ }
   }
 }

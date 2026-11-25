@@ -1,42 +1,36 @@
 import {
-  applyCommand,
-  cellKey,
-  createSimulation,
-  getNodeDamage,
-  getSellRefund,
-  getUpgradeCost,
-  stepSimulation,
-  type GridPoint,
-  type NodeBlueprint,
-  type PlacedNode,
-  type SimulationCommand,
-  type SimulationEvent,
-  type SimulationState,
-  type TargetingMode,
-  type WorldBlueprint
+  applyActionCommand,
+  createActionSimulation,
+  getSkillDamage,
+  getSkillUpgradeCost,
+  stepActionSimulation,
+  type ActionCommand,
+  type ActionEvent,
+  type ActionInput,
+  type ActionPlayerState,
+  type ActionState,
+  type ActionWorldBlueprint,
+  type SkillBlueprint,
+  type SkillSlotState
 } from "@kiroween/flow-defense-core";
-
-/* ------------------------------------------------------------------ */
-/* Constants and vocabulary                                            */
-/* ------------------------------------------------------------------ */
 
 export const FEED_LIMIT = 50;
 export const TOAST_MS = 3000;
 export const MAX_FRAME_MS = 250;
-export const BEAM_MS = 200;
-export const RING_MS = 300;
 export const POPUP_MS = 900;
+export const CALLOUT_MS = 750;
+export const RING_MS = 520;
+export const BEAM_MS = 240;
+export const DASH_TRAIL_MS = 240;
 export const LEAK_FLASH_MS = 600;
 export const SLA_PULSE_MS = 1000;
-/** Integrity share at or below which the SLA border pulses. */
 export const SLA_ALARM_RATIO = 0.3;
 
-/** DDoS Bastion NOC vocabulary. Resource names come from the Blueprint. */
 export const VOCAB = {
-  startWave: "TRIGGER TRAFFIC SURGE",
-  dismantle: "Decommission",
+  startRun: "LAUNCH RUN",
+  bossDemo: "Boss Arena Demo",
   upgrade: "Upgrade",
-  maxLevel: "MAX LEVEL",
+  maxLevel: "MAX",
   victory: "INCIDENT RESOLVED",
   defeat: "SLA BREACHED",
   replay: "RETRY INCIDENT",
@@ -47,17 +41,87 @@ export const VOCAB = {
 export type Speed = "1x" | "2x" | "pause";
 export const SPEED_FACTOR: Record<Speed, number> = { "1x": 1, "2x": 2, pause: 0 };
 
-export interface Layout {
-  cellSize: number;
-  offsetX: number;
-  offsetY: number;
+export interface CameraState {
+  x: number;
+  y: number;
+  viewWidth: number;
+  viewHeight: number;
+  scale: number;
+}
+
+export interface FeedLine {
+  seq: number;
+  text: string;
+  kind: "info" | "good" | "bad";
+}
+
+export interface DashGhost {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  bornMs: number;
+}
+
+export interface Popup {
+  x: number;
+  y: number;
+  text: string;
+  color: "good" | "warn" | "bad";
+  bornMs: number;
+}
+
+export interface ActionEffects {
+  rings: { x: number; y: number; radius: number; colorId: string; bornMs: number }[];
+  beams: { x0: number; y0: number; x1: number; y1: number; colorId: string; bornMs: number }[];
+  trails: DashGhost[];
+  popups: Popup[];
+  leakFlashUntilMs: number;
+  bossBannerUntilMs: number;
+}
+
+export interface ActionGameView {
+  sim: ActionState;
+  speed: Speed;
+  camera: CameraState;
+  feed: FeedLine[];
+  effects: ActionEffects;
+  eliminated: number;
+  pickupsCollected: number;
+  computeSpent: number;
+  bossDefeated: boolean;
+  toast: { text: string; untilMs: number } | null;
+  effectsClockMs: number;
+  animClockMs: number;
+  lastZone: number;
+}
+
+export interface SkillCardSummary {
+  slot: SkillSlotState;
+  blueprint: SkillBlueprint;
+  damage: number;
+  upgradeCost: number | null;
+}
+
+export interface ActionGame {
+  readonly view: ActionGameView;
+  tick(deltaMs: number): void;
+  dispatch(cmd: ActionCommand): boolean;
+  ingest(events: ActionEvent[]): void;
+  setInput(input: ActionInput): void;
+  castSkill(indexOrId: number | string): boolean;
+  upgradeSkill(indexOrId: number | string): boolean;
+  startRun(): void;
+  jumpToBoss(): void;
+  setSpeed(s: Speed): void;
+  skillSummaries(): SkillCardSummary[];
+  retry(): void;
+  drainEvents(): ActionEvent[];
 }
 
 /* ------------------------------------------------------------------ */
-/* Pure helpers                                                        */
+/* Pure viewport & camera helpers                                      */
 /* ------------------------------------------------------------------ */
 
-/** Device pixel ratio fallback: anything not finite and > 0 becomes 1. */
 export function effectiveDpr(v: number): number {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 1;
 }
@@ -67,180 +131,105 @@ export function backingSize(cssPx: number, dpr: number): number {
   return Number.isFinite(size) ? size : Math.round(cssPx);
 }
 
-export function computeLayout(w: number, h: number, cols: number, rows: number): Layout {
-  if (!(w > 0) || !(h > 0) || !(cols > 0) || !(rows > 0)) {
-    return { cellSize: 0, offsetX: 0, offsetY: 0 };
-  }
-  const cellSize = Math.min(w / cols, h / rows);
-  return { cellSize, offsetX: (w - cols * cellSize) / 2, offsetY: (h - rows * cellSize) / 2 };
-}
-
-export function cellCenter(l: Layout, x: number, y: number): { x: number; y: number } {
-  return { x: l.offsetX + (x + 0.5) * l.cellSize, y: l.offsetY + (y + 0.5) * l.cellSize };
-}
-
-export function pointerToCell(
-  l: Layout,
-  px: number,
-  py: number,
-  cols: number,
-  rows: number
-): GridPoint | null {
-  if (!(l.cellSize > 0) || !Number.isFinite(px) || !Number.isFinite(py)) return null;
-  const x = Math.floor((px - l.offsetX) / l.cellSize);
-  const y = Math.floor((py - l.offsetY) / l.cellSize);
-  return x >= 0 && x < cols && y >= 0 && y < rows ? { x, y } : null;
-}
-
-/** Capped frame delta times the speed factor; 0 while halted. */
 export function frameDt(deltaMs: number, speed: Speed): number {
   const d = Number.isFinite(deltaMs) ? Math.min(Math.max(deltaMs, 0), MAX_FRAME_MS) : 0;
   return d * SPEED_FACTOR[speed];
 }
 
-/**
- * Unique last cells of the routes, by coordinates, in first-seen order.
- * Routes may end on different cells, so callers must not assume a single origin.
- */
-export function routeEnds(routes: readonly GridPoint[][]): GridPoint[] {
-  const seen = new Set<string>();
-  const ends: GridPoint[] = [];
-  for (const route of routes) {
-    const last = route[route.length - 1];
-    if (!last) continue;
-    const key = cellKey(last.x, last.y);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    ends.push({ x: last.x, y: last.y });
+export function zoneForX(x: number, worldWidth: number): { index: number; label: string } {
+  const w = worldWidth > 0 ? worldWidth : 3600;
+  const ratio = x / w;
+  if (ratio < 0.34) return { index: 1, label: "ZONE 01 // INGRESS EDGE" };
+  if (ratio < 0.68) return { index: 2, label: "ZONE 02 // MIDDLEWARE CATWALKS" };
+  return { index: 3, label: "ZONE 03 // ORIGIN CORE ARENA" };
+}
+
+/** Computes responsive viewport scale and visible world dimensions for the 640px-tall platformer world. */
+export function computeViewportLayout(
+  canvasWidth: number,
+  canvasHeight: number,
+  worldHeight: number
+): { scale: number; viewWidth: number; viewHeight: number } {
+  if (!(canvasWidth > 0) || !(canvasHeight > 0) || !(worldHeight > 0)) {
+    return { scale: 1, viewWidth: 960, viewHeight: 640 };
   }
-  return ends;
+  const scale = canvasHeight / worldHeight;
+  const viewWidth = canvasWidth / scale;
+  return { scale, viewWidth, viewHeight: worldHeight };
 }
 
-/** Distinct route cells whose center lies within `range` cells of the cell center. */
-export function coverageCount(routes: readonly GridPoint[][], cell: GridPoint, range: number): number {
-  const seen = new Set<string>();
-  for (const route of routes) {
-    for (const r of route) {
-      if (Math.hypot(r.x - cell.x, r.y - cell.y) <= range) seen.add(cellKey(r.x, r.y));
-    }
-  }
-  return seen.size;
+/** Clamps camera center onto the player and keeps the viewport inside [0, worldWidth] x [0, worldHeight]. */
+export function computeCamera(
+  player: Pick<ActionPlayerState, "x" | "y" | "width" | "height" | "facing">,
+  worldWidth: number,
+  worldHeight: number,
+  viewWidth: number,
+  viewHeight: number,
+  prevX?: number,
+  smoothing = 1
+): CameraState {
+  const vw = Math.max(1, Math.min(worldWidth, viewWidth));
+  const vh = Math.max(1, Math.min(worldHeight, viewHeight));
+  const lookAhead = player.facing * Math.min(110, vw * 0.12);
+  const targetX = player.x + player.width / 2 + lookAhead - vw * 0.44;
+  const maxX = Math.max(0, worldWidth - vw);
+  const clampedTargetX = Math.max(0, Math.min(maxX, targetX));
+  const alpha = Math.min(1, Math.max(0, smoothing));
+  const nextX = prevX === undefined || !Number.isFinite(prevX)
+    ? clampedTargetX
+    : Math.max(0, Math.min(maxX, prevX + (clampedTargetX - prevX) * alpha));
+  const targetY = player.y + player.height / 2 - vh * 0.55;
+  const maxY = Math.max(0, worldHeight - vh);
+  const nextY = Math.max(0, Math.min(maxY, targetY));
+  return { x: nextX, y: nextY, viewWidth: vw, viewHeight: vh, scale: 1 };
 }
 
-/** True when the cell is inside the map, off every route and obstacle, and holds no node. */
-export function isFreeCell(sim: SimulationState, cell: GridPoint): boolean {
-  const { width, height } = sim.blueprint.map;
-  if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) return false;
-  if (sim.occupiedCells.has(cellKey(cell.x, cell.y))) return false;
-  return !sim.nodes.some((n) => n.x === cell.x && n.y === cell.y);
-}
-
-/* ------------------------------------------------------------------ */
-/* View model                                                          */
-/* ------------------------------------------------------------------ */
-
-export interface FeedLine {
-  seq: number;
-  text: string;
-  kind: "info" | "good" | "bad";
-}
-
-export interface Effects {
-  beams: { x0: number; y0: number; x1: number; y1: number; blueprintId: string; bornMs: number }[];
-  rings: { x: number; y: number; radiusCells: number; blueprintId: string; bornMs: number }[];
-  popups: { x: number; y: number; reward: number; bornMs: number }[];
-  leakFlashUntilMs: number;
-}
-
-export interface GameView {
-  sim: SimulationState;
-  speed: Speed;
-  buildId: string | null;
-  selectedNodeId: string | null;
-  hover: GridPoint | null;
-  feed: FeedLine[];
-  effects: Effects;
-  nodeNames: Map<string, { blueprintId: string; name: string }>;
-  lastSeen: Map<string, { x: number; y: number }>;
-  wavesCleared: number;
-  eliminated: number;
-  toast: { text: string; untilMs: number } | null;
-  maxSlowMs: number;
-  /** Real elapsed time (capped per frame). Drives effect lifetimes, toast, and the SLA pulse. */
-  effectsClockMs: number;
-  /** Speed-scaled elapsed time. Frozen on HALT, so packet dashes hold still. */
-  animClockMs: number;
-}
-
-export interface Inspector {
-  node: PlacedNode;
-  blueprint: NodeBlueprint;
-  name: string;
-  damage: number;
-  /** Kernel upgrade cost, or null at max level. */
-  upgradeCost: number | null;
-  /** Kernel sell refund. */
-  refund: number;
-}
-
-export interface Game {
-  readonly view: GameView;
-  tick(deltaMs: number): void;
-  dispatch(cmd: SimulationCommand): boolean;
-  ingest(events: SimulationEvent[]): void;
-  armBuild(index: number): void;
-  clearSelection(): void;
-  hover(cell: GridPoint | null): void;
-  pointerDown(cell: GridPoint | null): void;
-  pointerUp(cell: GridPoint | null): void;
-  pointerCancel(): void;
-  startWave(): void;
-  setSpeed(s: Speed): void;
-  upgradeSelected(): void;
-  sellSelected(): void;
-  setTargeting(mode: TargetingMode): void;
-  inspect(): Inspector | null;
-  retry(): void;
-  drainEvents(): SimulationEvent[];
-}
-
-function freshEffects(): Effects {
-  return { beams: [], rings: [], popups: [], leakFlashUntilMs: 0 };
-}
-
-function freshView(blueprint: WorldBlueprint): GameView {
+function freshEffects(): ActionEffects {
   return {
-    sim: createSimulation(blueprint),
-    speed: "1x",
-    buildId: null,
-    selectedNodeId: null,
-    hover: null,
-    feed: [],
-    effects: freshEffects(),
-    nodeNames: new Map(),
-    lastSeen: new Map(),
-    wavesCleared: 0,
-    eliminated: 0,
-    toast: null,
-    maxSlowMs: Math.max(0, ...blueprint.nodeTypes.map((n) => n.slowDurationMs ?? 0)),
-    effectsClockMs: 0,
-    animClockMs: 0
+    rings: [],
+    beams: [],
+    trails: [],
+    popups: [],
+    leakFlashUntilMs: 0,
+    bossBannerUntilMs: 0
   };
 }
 
-/* ------------------------------------------------------------------ */
-/* Game                                                                */
-/* ------------------------------------------------------------------ */
+function freshView(blueprint: ActionWorldBlueprint): ActionGameView {
+  const sim = createActionSimulation(blueprint);
+  const cam = computeCamera(
+    sim.player,
+    blueprint.physics.worldWidth,
+    blueprint.physics.worldHeight,
+    960,
+    blueprint.physics.worldHeight
+  );
+  return {
+    sim,
+    speed: "1x",
+    camera: cam,
+    feed: [],
+    effects: freshEffects(),
+    eliminated: 0,
+    pickupsCollected: 0,
+    computeSpent: 0,
+    bossDefeated: false,
+    toast: null,
+    effectsClockMs: 0,
+    animClockMs: 0,
+    lastZone: 1
+  };
+}
 
-export function createGame(blueprint: WorldBlueprint): Game {
+export function createGame(blueprint: ActionWorldBlueprint): ActionGame {
   const view = freshView(blueprint);
   let seq = 0;
-  let pendingCell: GridPoint | null = null;
-  let queue: SimulationEvent[] = [];
+  let queue: ActionEvent[] = [];
+  let lastTrailMs = -Infinity;
   const { budgetLabel, integrityLabel } = blueprint.resources;
 
-  const nodeName = (id: string): string => view.nodeNames.get(id)?.name ?? id;
-  const threatName = (id: string): string => blueprint.threatTypes.find((t) => t.id === id)?.name ?? id;
+  const skillName = (id: string): string => blueprint.skills.find((s) => s.id === id)?.name ?? id;
+  const enemyName = (id: string): string => blueprint.enemyTypes.find((e) => e.id === id)?.name ?? id;
 
   function pushFeed(text: string, kind: FeedLine["kind"]): void {
     seq += 1;
@@ -248,107 +237,116 @@ export function createGame(blueprint: WorldBlueprint): Game {
     if (view.feed.length > FEED_LIMIT) view.feed.splice(0, view.feed.length - FEED_LIMIT);
   }
 
-  function recordLastSeen(): void {
-    for (const t of view.sim.threats) view.lastSeen.set(t.id, { x: t.x, y: t.y });
+  function resolveSkillId(indexOrId: number | string): string | null {
+    if (typeof indexOrId === "string") {
+      return blueprint.skills.some((s) => s.id === indexOrId) ? indexOrId : null;
+    }
+    if (!Number.isInteger(indexOrId)) return null;
+    return blueprint.skills[indexOrId - 1]?.id ?? null;
   }
 
-  function ingestOne(e: SimulationEvent): void {
+  function ingestOne(e: ActionEvent): void {
     const now = view.effectsClockMs;
     switch (e.type) {
-      case "wave_started":
-        pushFeed(`[SURGE] wave ${e.waveNumber} inbound :: ${e.title}`, "info");
+      case "run_started":
+        pushFeed("[BOOT] Perimeter run active -- clear threats and stabilize Origin Core", "info");
         break;
-      case "node_placed": {
-        const bp = blueprint.nodeTypes.find((n) => n.id === e.blueprintId);
-        view.nodeNames.set(e.nodeId, { blueprintId: e.blueprintId, name: bp?.name ?? e.blueprintId });
-        pushFeed(`[DEPLOY] ${nodeName(e.nodeId)} online at (${e.x}, ${e.y}), -${e.cost} ${budgetLabel}`, "info");
-        break;
-      }
-      case "node_upgraded":
-        pushFeed(`[SCALE] ${nodeName(e.nodeId)} upgraded to level ${e.level}`, "good");
-        break;
-      case "node_sold":
-        pushFeed(`[DECOM] ${nodeName(e.nodeId)} decommissioned, +${e.refund} ${budgetLabel}`, "info");
-        break;
-      case "node_fired": {
-        const node = view.sim.nodes.find((n) => n.id === e.nodeId);
-        if (!node) break;
-        const bpId = view.nodeNames.get(e.nodeId)?.blueprintId ?? node.blueprintId;
-        view.effects.beams.push({
-          x0: node.x + 0.5,
-          y0: node.y + 0.5,
-          x1: e.targetX,
-          y1: e.targetY,
-          blueprintId: bpId,
-          bornMs: now
-        });
-        if (e.splashRadius !== undefined && e.splashRadius > 0) {
-          view.effects.rings.push({ x: e.targetX, y: e.targetY, radiusCells: e.splashRadius, blueprintId: bpId, bornMs: now });
+      case "skill_cast":
+        pushFeed(`[CAST] ${skillName(e.skillId)} Lv.${e.level} triggered`, "info");
+        if (e.kind === "slow_nova") {
+          const bp = blueprint.skills.find((s) => s.id === e.skillId);
+          view.effects.rings.push({ x: e.x, y: e.y, radius: bp?.range ?? 180, colorId: e.skillId, bornMs: now });
+        } else if (e.kind === "pierce_beam") {
+          view.effects.beams.push({
+            x0: e.x,
+            y0: e.y,
+            x1: e.x + e.facing * 520,
+            y1: e.y,
+            colorId: e.skillId,
+            bornMs: now
+          });
         }
         break;
-      }
-      case "threat_eliminated": {
+      case "skill_upgraded":
+        view.computeSpent += e.cost;
+        pushFeed(`[SCALE] ${skillName(e.skillId)} evolved to Lv.${e.level} (-${e.cost} ${budgetLabel})`, "good");
+        view.effects.popups.push({
+          x: view.sim.player.x + view.sim.player.width / 2,
+          y: view.sim.player.y - 16,
+          text: `LV.${e.level} ↑`,
+          color: "good",
+          bornMs: now
+        });
+        break;
+      case "enemy_hit":
+        if (e.source === "stomp") {
+          view.effects.popups.push({ x: e.x, y: e.y - 26, text: `STOMP! -${e.damage}`, color: "good", bornMs: now });
+        } else if (e.effectiveness === "weak") {
+          view.effects.popups.push({ x: e.x, y: e.y - 26, text: `WEAK! -${e.damage}`, color: "good", bornMs: now });
+        } else if (e.effectiveness === "resist") {
+          view.effects.popups.push({ x: e.x, y: e.y - 26, text: `RESIST -${e.damage}`, color: "warn", bornMs: now });
+        }
+        break;
+      case "enemy_defeated":
         view.eliminated += 1;
-        pushFeed(`[MITIGATED] ${threatName(e.blueprintId)} dropped, +${e.reward} ${budgetLabel}`, "good");
-        const pos = view.lastSeen.get(e.threatId);
-        if (pos) view.effects.popups.push({ x: pos.x, y: pos.y, reward: Math.round(e.reward), bornMs: now });
+        if (e.isBoss) view.bossDefeated = true;
+        pushFeed(`[MITIGATED] ${enemyName(e.blueprintId)} dropped (+${e.reward} ${budgetLabel})`, "good");
+        view.effects.popups.push({ x: e.x, y: e.y - 12, text: `+${e.reward}`, color: "good", bornMs: now });
         break;
-      }
-      case "threat_leaked":
+      case "player_damaged":
         view.effects.leakFlashUntilMs = now + LEAK_FLASH_MS;
-        pushFeed(`[BREACH] ${threatName(e.blueprintId)} reached origin, -${e.integrityLoss} ${integrityLabel}`, "bad");
+        pushFeed(`[BREACH] ${integrityLabel} -${e.damage} (${e.integrityRemaining}% left)`, "bad");
         break;
-      case "wave_cleared":
-        view.wavesCleared += 1;
-        pushFeed(`[CLEAR] wave ${e.waveNumber} cleared, +${e.bonus} ${budgetLabel}`, "good");
+      case "pickup_collected":
+        view.pickupsCollected += 1;
+        view.effects.popups.push({
+          x: e.x,
+          y: e.y - 10,
+          text: e.heal > 0 ? `+${e.value} / +${e.heal}%` : `+${e.value}`,
+          color: "good",
+          bornMs: now
+        });
+        break;
+      case "boss_engaged":
+        view.effects.bossBannerUntilMs = now + 2600;
+        pushFeed(`[ALERT] ${enemyName(e.blueprintId)} engaged in Zone 03!`, "bad");
         break;
       case "victory":
-        pushFeed(`[RESOLVED] incident closed after ${e.totalWaves} waves`, "good");
+        pushFeed(`[RESOLVED] Origin Core secured in ${(e.elapsedMs / 1000).toFixed(1)}s`, "good");
         break;
       case "defeat":
-        pushFeed(`[SLA BREACH] ${integrityLabel} exhausted on wave ${e.waveNumber}`, "bad");
+        pushFeed(
+          e.reason === "pit_fall"
+            ? "[SLA BREACH] Operator fell into rack abyss!"
+            : `[SLA BREACH] ${integrityLabel} exhausted!`,
+          "bad"
+        );
         break;
       default:
         break;
     }
   }
 
-  function ingest(events: SimulationEvent[]): void {
+  function ingest(events: ActionEvent[]): void {
     for (const e of events) {
       ingestOne(e);
       queue.push(e);
     }
   }
 
-  function dispatch(cmd: SimulationCommand): boolean {
-    const r = applyCommand(view.sim, cmd);
+  function dispatch(cmd: ActionCommand): boolean {
+    const r = applyActionCommand(view.sim, cmd);
     if (!r.accepted) {
       const text = r.reason && r.reason.length > 0 ? r.reason : VOCAB.rejected;
-      pushFeed(text, "bad");
-      view.toast = { text, untilMs: view.effectsClockMs + TOAST_MS };
+      if (cmd.type !== "SET_INPUT") {
+        pushFeed(text, "bad");
+        view.toast = { text, untilMs: view.effectsClockMs + TOAST_MS };
+      }
       return false;
     }
     view.sim = r.state;
     ingest(r.events);
-    recordLastSeen();
     return true;
-  }
-
-  function nodeAt(cell: GridPoint): PlacedNode | undefined {
-    return view.sim.nodes.find((n) => n.x === cell.x && n.y === cell.y);
-  }
-
-  function activate(cell: GridPoint): void {
-    const node = nodeAt(cell);
-    if (node) {
-      view.selectedNodeId = node.id;
-      return;
-    }
-    if (view.buildId) {
-      dispatch({ type: "PLACE_NODE", blueprintId: view.buildId, x: cell.x, y: cell.y });
-    } else {
-      view.selectedNodeId = null;
-    }
   }
 
   function tick(deltaMs: number): void {
@@ -357,21 +355,32 @@ export function createGame(blueprint: WorldBlueprint): Game {
     view.animClockMs += capped * SPEED_FACTOR[view.speed];
     const now = view.effectsClockMs;
     const fx = view.effects;
-    fx.beams = fx.beams.filter((b) => now - b.bornMs < BEAM_MS);
     fx.rings = fx.rings.filter((r) => now - r.bornMs < RING_MS);
+    fx.beams = fx.beams.filter((b) => now - b.bornMs < BEAM_MS);
+    fx.trails = fx.trails.filter((t) => now - t.bornMs < DASH_TRAIL_MS);
     fx.popups = fx.popups.filter((p) => now - p.bornMs < POPUP_MS);
     if (view.toast && now >= view.toast.untilMs) view.toast = null;
 
     if (view.sim.phase === "running" && view.speed !== "pause") {
-      const r = stepSimulation(view.sim, frameDt(deltaMs, view.speed));
+      const dt = frameDt(deltaMs, view.speed);
+      const r = stepActionSimulation(view.sim, dt);
       view.sim = r.state;
       ingest(r.events);
+      if (view.sim.player.dashRemainingMs > 0 && now - lastTrailMs >= 36) {
+        lastTrailMs = now;
+        fx.trails.push({
+          x: view.sim.player.x,
+          y: view.sim.player.y,
+          facing: view.sim.player.facing,
+          bornMs: now
+        });
+      }
+      const z = zoneForX(view.sim.player.x, blueprint.physics.worldWidth).index;
+      if (z !== view.lastZone) {
+        view.lastZone = z;
+        pushFeed(`[SECTOR] Entered ${zoneForX(view.sim.player.x, blueprint.physics.worldWidth).label}`, "info");
+      }
     }
-    recordLastSeen();
-  }
-
-  function selectedNode(): PlacedNode | undefined {
-    return view.sim.nodes.find((n) => n.id === view.selectedNodeId);
   }
 
   return {
@@ -379,67 +388,50 @@ export function createGame(blueprint: WorldBlueprint): Game {
     tick,
     dispatch,
     ingest,
-    armBuild(index: number): void {
-      const bp = Number.isInteger(index) ? blueprint.nodeTypes[index - 1] : undefined;
-      if (bp) view.buildId = bp.id;
+    setInput(input: ActionInput): void {
+      if (view.sim.phase === "running" || view.sim.phase === "idle") {
+        dispatch({ type: "SET_INPUT", input });
+      }
     },
-    clearSelection(): void {
-      view.selectedNodeId = null;
-      view.buildId = null;
+    castSkill(indexOrId: number | string): boolean {
+      const id = resolveSkillId(indexOrId);
+      if (!id) return false;
+      return dispatch({ type: "CAST_SKILL", skillId: id });
     },
-    hover(cell): void {
-      view.hover = cell ? { x: cell.x, y: cell.y } : null;
+    upgradeSkill(indexOrId: number | string): boolean {
+      const id = resolveSkillId(indexOrId);
+      if (!id) return false;
+      return dispatch({ type: "UPGRADE_SKILL", skillId: id });
     },
-    pointerDown(cell): void {
-      pendingCell = cell ? { x: cell.x, y: cell.y } : null;
+    startRun(): void {
+      if (view.sim.phase === "idle") dispatch({ type: "START_RUN" });
     },
-    pointerUp(cell): void {
-      const down = pendingCell;
-      pendingCell = null;
-      if (cell && down && down.x === cell.x && down.y === cell.y) activate(cell);
-    },
-    pointerCancel(): void {
-      view.hover = null;
-      pendingCell = null;
-    },
-    startWave(): void {
-      if (view.sim.phase === "idle" || view.sim.phase === "wave_clear") dispatch({ type: "START_WAVE" });
+    jumpToBoss(): void {
+      dispatch({ type: "JUMP_TO_BOSS" });
+      view.lastZone = 3;
+      view.effects.bossBannerUntilMs = view.effectsClockMs + 2600;
     },
     setSpeed(s: Speed): void {
       view.speed = s;
     },
-    upgradeSelected(): void {
-      const node = selectedNode();
-      if (node) dispatch({ type: "UPGRADE_NODE", nodeId: node.id });
-    },
-    sellSelected(): void {
-      const node = selectedNode();
-      if (node && dispatch({ type: "SELL_NODE", nodeId: node.id })) view.selectedNodeId = null;
-    },
-    setTargeting(mode: TargetingMode): void {
-      const node = selectedNode();
-      if (node) dispatch({ type: "SET_TARGETING", nodeId: node.id, mode });
-    },
-    inspect(): Inspector | null {
-      const node = selectedNode();
-      const bp = node ? blueprint.nodeTypes.find((n) => n.id === node.blueprintId) : undefined;
-      if (!node || !bp) return null;
-      return {
-        node,
-        blueprint: bp,
-        name: bp.name,
-        damage: getNodeDamage(bp, node.level),
-        upgradeCost: node.level >= bp.maxLevel ? null : getUpgradeCost(bp, node.level),
-        refund: getSellRefund(node.totalInvested)
-      };
+    skillSummaries(): SkillCardSummary[] {
+      return view.sim.skills.map((slot) => {
+        const bp = blueprint.skills.find((s) => s.id === slot.id)!;
+        return {
+          slot,
+          blueprint: bp,
+          damage: getSkillDamage(bp, slot.level),
+          upgradeCost: slot.level >= bp.maxLevel ? null : getSkillUpgradeCost(bp, slot.level)
+        };
+      });
     },
     retry(): void {
       Object.assign(view, freshView(blueprint));
       seq = 0;
-      pendingCell = null;
       queue = [];
+      lastTrailMs = -Infinity;
     },
-    drainEvents(): SimulationEvent[] {
+    drainEvents(): ActionEvent[] {
       const out = queue;
       queue = [];
       return out;

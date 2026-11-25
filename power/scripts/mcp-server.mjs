@@ -8,7 +8,7 @@ const TOOLS = [
   {
     name: "validate_world_blueprint",
     description:
-      "Validate a WorldBlueprint JSON file path or inline blueprint object for grid bounds, orthogonal route connectivity, buildable coverage, and numeric invariants.",
+      "Validate a WorldBlueprint (grid-flow tower defense) or ActionWorldBlueprint (mode='side-scroll-2d' action platformer) JSON file path or inline blueprint object for bounds, connectivity/platforms, references, and numeric invariants.",
     inputSchema: {
       type: "object",
       properties: {
@@ -17,14 +17,14 @@ const TOOLS = [
           description:
             "Path to a blueprint.json file. Prefer an absolute path because installed Power MCP servers default cwd to the Power installation directory rather than the project workspace."
         },
-        blueprint: { type: "object", description: "Inline WorldBlueprint JSON object." }
+        blueprint: { type: "object", description: "Inline WorldBlueprint or ActionWorldBlueprint JSON object." }
       }
     }
   },
   {
     name: "analyze_wave_balance",
     description:
-      "Analyze DPS per budget efficiency, wave HP escalation, breach pressure ratios, and economy pacing for a WorldBlueprint.",
+      "Analyze DPS/skill efficiency, wave or encounter HP escalation, breach pressure ratios, and economy pacing for a grid-flow or side-scroll-2d blueprint.",
     inputSchema: {
       type: "object",
       properties: {
@@ -33,14 +33,14 @@ const TOOLS = [
           description:
             "Path to a blueprint.json file. Prefer an absolute path because installed Power MCP servers default cwd to the Power installation directory rather than the project workspace."
         },
-        blueprint: { type: "object", description: "Inline WorldBlueprint JSON object." }
+        blueprint: { type: "object", description: "Inline WorldBlueprint or ActionWorldBlueprint JSON object." }
       }
     }
   },
   {
     name: "inspect_app_contract",
     description:
-      "Inspect a generated sub-app directory (e.g. apps/crypt-warden or apps/ddos-bastion) for required contract files: DESIGN.md, src/blueprint.json, index.html, package.json, and implementation gaps.",
+      "Inspect a generated sub-app directory (e.g. apps/crypt-warden or apps/ddos-bastion) for required contract files: DESIGN.md, src/blueprint.json (grid-flow or side-scroll-2d), index.html, package.json, and implementation gaps.",
     inputSchema: {
       type: "object",
       properties: {
@@ -94,8 +94,10 @@ function inspectAppContract(args) {
 
   let blueprintValid = false;
   let blueprintIssues = [];
+  let mode = null;
   if (files["src/blueprint.json"]) {
     const bp = JSON.parse(fs.readFileSync(path.join(appPath, "src/blueprint.json"), "utf-8"));
+    mode = bp?.mode === "side-scroll-2d" ? "side-scroll-2d" : "grid-flow";
     const check = validateWorldBlueprint(bp);
     blueprintValid = check.valid;
     blueprintIssues = check.issues;
@@ -107,6 +109,7 @@ function inspectAppContract(args) {
   return {
     appPath: path.relative(root, appPath) || ".",
     exists: fs.existsSync(appPath),
+    mode,
     files,
     missing,
     blueprintValid,

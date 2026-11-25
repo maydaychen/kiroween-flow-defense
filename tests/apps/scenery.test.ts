@@ -1,8 +1,8 @@
 import { cellKey, expandOrthogonalRoute, type GridMap, type GridPoint } from "@kiroween/flow-defense-core";
 import { describe, expect, it } from "vitest";
 import { planOffPathProps as planCrypt } from "../../apps/crypt-warden/src/scenery-helpers";
-import { planOffPathProps as planBastion } from "../../apps/ddos-bastion/src/scenery-geometry";
-import { APPS, loadBlueprint } from "./apps";
+import { planPlatformProps } from "../../apps/ddos-bastion/src/side-scroll-scenery";
+import { ACTION_APPS, APPS, loadActionBlueprint, loadBlueprint } from "./apps";
 
 interface Prop {
   x: number;
@@ -16,8 +16,7 @@ interface Prop {
 type Plan = (map: GridMap, routes: readonly (readonly GridPoint[])[], occupied: ReadonlySet<string>) => Prop[];
 
 const WORLDS: Array<{ slug: string; plan: Plan; tall: string[] }> = [
-  { slug: "crypt-warden", plan: planCrypt, tall: ["tree", "ruin"] },
-  { slug: "ddos-bastion", plan: planBastion, tall: ["rack"] }
+  { slug: "crypt-warden", plan: planCrypt, tall: ["tree", "ruin"] }
 ];
 const NONE: ReadonlySet<string> = new Set();
 
@@ -34,7 +33,6 @@ function load(slug: string): { map: GridMap; routes: GridPoint[][]; road: Set<st
   };
 }
 
-/** Chebyshev distance from a cell to the nearest route cell. */
 function distToRoute(routes: readonly GridPoint[][], x: number, y: number): number {
   return Math.min(...routes.flat().map((c) => Math.max(Math.abs(c.x - x), Math.abs(c.y - y))));
 }
@@ -77,10 +75,8 @@ describe.each(WORLDS)("off-path scenery planner: $slug", ({ slug, plan, tall }) 
     expect(cleared).toEqual(base.filter((p) => cellKey(p.x, p.y) !== key));
     expect(cleared).toHaveLength(base.length - 1);
     expect(plan(map, routes, NONE)).toEqual(base);
-    // Occupying a cell that never had a prop changes nothing.
     const empty = [...road][0] ?? key;
     expect(plan(map, routes, new Set([empty]))).toEqual(base);
-    // Occupying every grid cell leaves no scenery at all.
     const all = new Set<string>();
     for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) all.add(cellKey(x, y));
     expect(plan(map, routes, all)).toEqual([]);
@@ -90,7 +86,6 @@ describe.each(WORLDS)("off-path scenery planner: $slug", ({ slug, plan, tall }) 
     const roadside = base.filter((p) => distToRoute(routes, p.x, p.y) === 1);
     expect(roadside.length).toBeGreaterThan(0);
     for (const p of roadside) expect(tall).not.toContain(p.kind);
-    // Tall props do appear elsewhere, so the restriction is not vacuous.
     expect(base.some((p) => tall.includes(p.kind) && distToRoute(routes, p.x, p.y) >= 2)).toBe(true);
   });
 
@@ -106,5 +101,22 @@ describe.each(WORLDS)("off-path scenery planner: $slug", ({ slug, plan, tall }) 
     const props = plan(wide, wideRoutes, NONE);
     expect(props.length).toBeGreaterThan(0);
     expect(props.some((p) => p.y === 3 || (p.x === 4 && p.y === 4))).toBe(false);
+  });
+});
+
+describe("side-scroll platform scenery planner: ddos-bastion", () => {
+  const bp = loadActionBlueprint(ACTION_APPS[0]!);
+  const props = planPlatformProps(bp.platforms, bp.spawn, bp.goal);
+
+  it("deterministically anchors props on platform tops away from spawn and goal", () => {
+    expect(props.length).toBeGreaterThanOrEqual(8);
+    expect(planPlatformProps(bp.platforms, bp.spawn, bp.goal)).toEqual(props);
+    expect(new Set(props.map((p) => p.kind)).size).toBeGreaterThanOrEqual(4);
+    for (const p of props) {
+      const onPlat = bp.platforms.some((pl) => pl.y === p.y && p.x >= pl.x && p.x <= pl.x + pl.width);
+      expect(onPlat).toBe(true);
+      expect(Math.abs(p.x - bp.spawn.x) < 95 && Math.abs(p.y - bp.spawn.y) < 120).toBe(false);
+      expect(p.x >= bp.goal.x - 70 && p.x <= bp.goal.x + bp.goal.width + 40 && Math.abs(p.y - (bp.goal.y + bp.goal.height)) < 120).toBe(false);
+    }
   });
 });

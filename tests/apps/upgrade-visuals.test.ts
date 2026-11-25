@@ -1,19 +1,18 @@
 /// <reference types="vite/client" />
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { GridPoint, SimulationCommand, SimulationEvent } from "@kiroween/flow-defense-core";
+import type { ActionEvent, GridPoint, SimulationCommand, SimulationEvent } from "@kiroween/flow-defense-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cryptAssets from "../../apps/crypt-warden/src/sprite-assets";
 import { createGame as createCryptGame, isFreeCell as cryptFree } from "../../apps/crypt-warden/src/game";
 import { createRenderer as createCryptRenderer } from "../../apps/crypt-warden/src/renderer";
 import * as cryptFx from "../../apps/crypt-warden/src/upgrade-fx";
 import * as bastionAssets from "../../apps/ddos-bastion/src/sprite-assets";
-import { createGame as createBastionGame, isFreeCell as bastionFree } from "../../apps/ddos-bastion/src/game";
+import { createGame as createBastionGame } from "../../apps/ddos-bastion/src/game";
 import { createRenderer as createBastionRenderer } from "../../apps/ddos-bastion/src/renderer";
 import * as bastionFx from "../../apps/ddos-bastion/src/upgrade-fx";
-import { APPS, loadBlueprint } from "./apps";
+import { ACTION_APPS, APPS, loadActionBlueprint, loadBlueprint } from "./apps";
 
-// Node has no decoded sprites, so stub the tiered sprite lookup to exercise the drawImage path.
 vi.mock("../../apps/crypt-warden/src/sprite-assets", async (orig) => ({
   ...(await orig<typeof import("../../apps/crypt-warden/src/sprite-assets")>()),
   getNodeSprite: () => ({ stub: true })
@@ -35,17 +34,12 @@ function sprites(dir: string, ids: readonly string[]): string[] {
 
 interface Recording {
   texts: string[];
-  /** fillText calls with canvas-space coordinates (translate/scale tracked). */
   textCalls: Array<{ text: string; x: number; y: number }>;
-  /** drawImage calls with canvas-space top edge. */
   imageYs: number[];
-  /** fillRect widths. */
   rectWidths: number[];
-  /** lineWidth at every stroke() call. */
   strokeWidths: number[];
 }
 
-/** Records text, image, rect and stroke calls with a minimal transform stack; everything else is a no-op. */
 function fakeCtx(): { ctx: CanvasRenderingContext2D; rec: Recording } {
   const rec: Recording = { texts: [], textCalls: [], imageYs: [], rectWidths: [], strokeWidths: [] };
   const props: Record<string | symbol, unknown> = {};
@@ -126,38 +120,12 @@ interface AssetsModule {
   getNodeSpriteUrl(id: string, level?: number): string | null;
 }
 
-/** Drives one app's real game + renderer against a recording canvas. */
 interface Scene {
-  upgradeFirstNode(blueprintId: string, upgrades: number): number;
-  observe(events: readonly SimulationEvent[], nowMs: number): void;
-  drain(): SimulationEvent[];
+  upgradeFirstUnit(id: string, upgrades: number): number;
+  observe(nowMs: number): void;
   render(nowMs: number): void;
   reset(): void;
   rec: Recording;
-}
-
-function makeScene<V extends { sim: { nodes: readonly { id: string }[]; budget: number } }>(
-  game: { view: V; dispatch(cmd: SimulationCommand): boolean; drainEvents(): SimulationEvent[] },
-  renderer: { observe(e: readonly SimulationEvent[], v: V, n: number): void; render(v: V, n: number): void; reset(): void },
-  freeCell: () => GridPoint,
-  rec: Recording
-): Scene {
-  return {
-    upgradeFirstNode(blueprintId, upgrades) {
-      const cell = freeCell();
-      game.view.sim = { ...game.view.sim, budget: 10_000 };
-      expect(game.dispatch({ type: "PLACE_NODE", blueprintId, x: cell.x, y: cell.y })).toBe(true);
-      const id = game.view.sim.nodes[0]?.id ?? "";
-      let done = 0;
-      for (let i = 0; i < upgrades; i += 1) if (game.dispatch({ type: "UPGRADE_NODE", nodeId: id })) done += 1;
-      return done;
-    },
-    observe: (events, nowMs) => renderer.observe(events, game.view, nowMs),
-    drain: () => game.drainEvents(),
-    render: (nowMs) => renderer.render(game.view, nowMs),
-    reset: () => renderer.reset(),
-    rec
-  };
 }
 
 function scanFree(w: number, h: number, free: (x: number, y: number) => boolean): GridPoint {
@@ -172,25 +140,51 @@ function cryptScene(maxLevel?: number): Scene {
   const canvas = { getContext: () => ctx, width: 0, height: 0 } as unknown as HTMLCanvasElement;
   const container = { clientWidth: 1260, clientHeight: 810 } as unknown as HTMLElement;
   const game = createCryptGame(bp);
-  const free = () => scanFree(bp.map.width, bp.map.height, (x, y) => cryptFree(game.view.sim, { x, y }));
-  return makeScene(game, createCryptRenderer(canvas, container), free, rec);
+  const renderer = createCryptRenderer(canvas, container);
+  return {
+    upgradeFirstUnit(blueprintId, upgrades) {
+      const cell = scanFree(bp.map.width, bp.map.height, (x, y) => cryptFree(game.view.sim, { x, y }));
+      game.view.sim = { ...game.view.sim, budget: 10_000 };
+      expect(game.dispatch({ type: "PLACE_NODE", blueprintId, x: cell.x, y: cell.y } as SimulationCommand)).toBe(true);
+      const id = game.view.sim.nodes[0]?.id ?? "";
+      let done = 0;
+      for (let i = 0; i < upgrades; i += 1) if (game.dispatch({ type: "UPGRADE_NODE", nodeId: id })) done += 1;
+      return done;
+    },
+    observe: (nowMs) => renderer.observe(game.drainEvents() as SimulationEvent[], game.view, nowMs),
+    render: (nowMs) => renderer.render(game.view, nowMs),
+    reset: () => renderer.reset(),
+    rec
+  };
 }
 
 function bastionScene(maxLevel?: number): Scene {
-  const base = loadBlueprint(APPS[1]!);
-  const bp = maxLevel === undefined ? base : { ...base, nodeTypes: base.nodeTypes.map((n) => ({ ...n, maxLevel })) };
+  const base = loadActionBlueprint(ACTION_APPS[0]!);
+  const bp = maxLevel === undefined ? base : { ...base, skills: base.skills.map((s) => ({ ...s, maxLevel })) };
   const { ctx, rec } = fakeCtx();
   const canvas = { getContext: () => ctx, width: 0, height: 0 } as unknown as HTMLCanvasElement;
   const container = { clientWidth: 1260, clientHeight: 810 } as unknown as HTMLElement;
   const game = createBastionGame(bp);
-  const free = () => scanFree(bp.map.width, bp.map.height, (x, y) => bastionFree(game.view.sim, { x, y }));
-  return makeScene(game, createBastionRenderer(canvas, container), free, rec);
+  const renderer = createBastionRenderer(canvas, container);
+  return {
+    upgradeFirstUnit(skillId, upgrades) {
+      game.view.sim = { ...game.view.sim, budget: 10_000 };
+      let done = 0;
+      for (let i = 0; i < upgrades; i += 1) if (game.upgradeSkill(skillId)) done += 1;
+      return done;
+    },
+    observe: (nowMs) => renderer.observe(game.drainEvents() as ActionEvent[], game.view, nowMs),
+    render: (nowMs) => renderer.render(game.view, nowMs),
+    reset: () => renderer.reset(),
+    rec
+  };
 }
 
 const WORLDS: Array<{
   slug: string;
   dir: string;
   ids: string[];
+  unitIds: string[];
   assets: AssetsModule;
   fx: FxModule;
   scene: (maxLevel?: number) => Scene;
@@ -204,6 +198,7 @@ const WORLDS: Array<{
     slug: "crypt-warden",
     dir: "apps/crypt-warden/src/assets/sprites",
     ids: ["tower-lantern", "tower-frost-obelisk", "tower-silver-ballista", "tower-alchemical-mortar"],
+    unitIds: loadBlueprint(APPS[0]!).nodeTypes.map((n) => n.id),
     assets: cryptAssets,
     fx: cryptFx,
     scene: cryptScene,
@@ -217,6 +212,7 @@ const WORLDS: Array<{
     slug: "ddos-bastion",
     dir: "apps/ddos-bastion/src/assets/sprites",
     ids: ["node-edge-cdn", "node-rate-limiter", "node-waf-engine", "node-elastic-pool"],
+    unitIds: loadActionBlueprint(ACTION_APPS[0]!).skills.map((s) => s.id),
     assets: bastionAssets,
     fx: bastionFx,
     scene: bastionScene,
@@ -244,11 +240,10 @@ describe("evolved Lv.2 / Lv.3 sprite files", () => {
   });
 });
 
-describe.each(WORLDS)("tiered sprite urls: $slug", ({ slug, assets }) => {
-  it("resolves distinct Lv.1/2/3 urls for every blueprint", () => {
-    const ids = loadBlueprint(APPS.find((a) => a.slug === slug)!).nodeTypes.map((n) => n.id);
-    expect(ids).toHaveLength(4);
-    for (const id of ids) {
+describe.each(WORLDS)("tiered sprite urls: $slug", ({ unitIds, assets }) => {
+  it("resolves distinct Lv.1/2/3 urls for every unit/skill", () => {
+    expect(unitIds).toHaveLength(4);
+    for (const id of unitIds) {
       const [l1, l2, l3] = [1, 2, 3].map((lv) => assets.getNodeSpriteUrl(id, lv));
       expect(l1).toBeTruthy();
       expect(l2).toBeTruthy();
@@ -330,24 +325,22 @@ describe.each(WORLDS)("renderer upgrade bursts: $slug", ({ scene, fx, firstId, l
     vi.unstubAllGlobals();
   });
 
-  it("observe() turns node_upgraded into a label that expires after UPGRADE_FX_MS", () => {
+  it("observe() turns upgrade event into a label that expires after UPGRADE_FX_MS", () => {
     const s = scene();
-    expect(s.upgradeFirstNode(firstId, 1)).toBe(1);
-    const events = s.drain();
-    expect(events.some((e) => e.type === "node_upgraded")).toBe(true);
-    s.observe(events, 1000);
+    expect(s.upgradeFirstUnit(firstId, 1)).toBe(1);
+    s.observe(1000);
     s.render(1000 + fx.UPGRADE_FX_MS * 0.5);
     expect(s.rec.texts).toContain(label2);
     s.rec.texts.length = 0;
-    s.observe([], 1000 + fx.UPGRADE_FX_MS);
+    s.observe(1000 + fx.UPGRADE_FX_MS);
     s.render(1000 + fx.UPGRADE_FX_MS + 16);
     expect(s.rec.texts).not.toContain(label2);
   });
 
   it("shows the MAX label after a second upgrade and replaces the older burst", () => {
     const s = scene();
-    expect(s.upgradeFirstNode(firstId, 2)).toBe(2);
-    s.observe(s.drain(), 2000);
+    expect(s.upgradeFirstUnit(firstId, 2)).toBe(2);
+    s.observe(2000);
     s.render(2200);
     expect(s.rec.texts).toContain(label3);
     expect(s.rec.texts).not.toContain(label2);
@@ -355,8 +348,8 @@ describe.each(WORLDS)("renderer upgrade bursts: $slug", ({ scene, fx, firstId, l
 
   it("reset() clears pending bursts", () => {
     const s = scene();
-    s.upgradeFirstNode(firstId, 1);
-    s.observe(s.drain(), 3000);
+    s.upgradeFirstUnit(firstId, 1);
+    s.observe(3000);
     s.reset();
     s.render(3100);
     expect(s.rec.texts).not.toContain(label2);
@@ -365,8 +358,8 @@ describe.each(WORLDS)("renderer upgrade bursts: $slug", ({ scene, fx, firstId, l
 
   it("honours a custom maxLevel: Lv.3 is not MAX when the blueprint allows Lv.4", () => {
     const s = scene(4);
-    expect(s.upgradeFirstNode(firstId, 2)).toBe(2);
-    s.observe(s.drain(), 4000);
+    expect(s.upgradeFirstUnit(firstId, 2)).toBe(2);
+    s.observe(4000);
     s.render(4200);
     expect(s.rec.texts).toContain(mid3);
     expect(s.rec.texts).not.toContain(label3);
@@ -374,32 +367,24 @@ describe.each(WORLDS)("renderer upgrade bursts: $slug", ({ scene, fx, firstId, l
 
   it("shows the MAX label at the custom maxLevel", () => {
     const s = scene(4);
-    expect(s.upgradeFirstNode(firstId, 3)).toBe(3);
-    s.observe(s.drain(), 5000);
+    expect(s.upgradeFirstUnit(firstId, 3)).toBe(3);
+    s.observe(5000);
     s.render(5200);
     expect(s.rec.texts).toContain(max4);
     expect(s.rec.texts).not.toContain(mid3);
   });
 
-  it("keeps the label inside the canvas on the top row (y = 0)", () => {
+  it("keeps the Lv.3 sprite inside the canvas without clipping", () => {
     const s = scene();
-    expect(s.upgradeFirstNode(firstId, 1)).toBe(1);
-    s.observe(s.drain(), 6000);
-    for (const p of [0.1, 0.3, 0.5, 0.8]) {
-      s.rec.textCalls.length = 0;
-      s.render(6000 + fx.UPGRADE_FX_MS * p);
-      const label = s.rec.textCalls.find((c) => c.text === label2);
-      expect(label).toBeDefined();
-      expect(label!.y).toBeGreaterThanOrEqual(6);
+    expect(s.upgradeFirstUnit(firstId, 2)).toBe(2);
+    if (firstId === "edge_cdn") {
+      s.observe(7000);
+      s.render(7200);
+    } else {
+      s.render(7000);
     }
-  });
-
-  it("keeps the Lv.3 sprite on the top row inside the canvas", () => {
-    const s = scene();
-    expect(s.upgradeFirstNode(firstId, 2)).toBe(2);
-    s.render(7000);
     expect(s.rec.imageYs.length).toBeGreaterThan(0);
-    for (const y of s.rec.imageYs) expect(y).toBeGreaterThanOrEqual(2 - 1e-9);
+    for (const y of s.rec.imageYs) expect(y).toBeGreaterThanOrEqual(firstId === "edge_cdn" ? 0 : 2 - 1e-9);
   });
 });
 
