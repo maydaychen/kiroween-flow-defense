@@ -12,6 +12,12 @@
 
 ## 最近完成
 
+- `2026-11-25 23:30` 双世界 Lv.2 / Lv.3 进化塔与设备外观 + 升级爆发动效上线，专属视觉素材由 **38 项** 增至 **`54`（每世界 `27` 项）**（零修改 `packages/flow-defense-core/`、双端 `game.ts` / `hud.ts` / `audio*.ts`，双端保持零跨应用导入）：
+  - **16 枚 `256x256` RGBA 进化精灵**：[apps/crypt-warden](apps/crypt-warden/src/sprite-assets.ts) 新增 `tower-{lantern,frost-obelisk,silver-ballista,alchemical-mortar}-lv2/lv3.png`，[apps/ddos-bastion](apps/ddos-bastion/src/sprite-assets.ts) 新增 `node-{edge-cdn,rate-limiter,waf-engine,elastic-pool}-lv2/lv3.png`；`NODE_TIER_URLS` 按 Lv.1 / Lv.2 / Lv.3 索引（`level <= 1 -> 0`、`2 -> 1`、`>= 3 -> 2`），启动时预载全部 `12` 个单位档位 URL，`getNodeSprite(id, level)` 在高档位尚未解码时逐级回退，升级时无解码闪烁；
+  - **新增 `upgrade-fx.ts`（双端各一份）**：`UPGRADE_FX_MS = 700`、`nodeTierScale`（`1 / 1.07 / 1.14`）、连续有限的挤压弹出曲线 `upgradePopTransform`（蓄力压扁 -> 过冲弹起约 `1.28x` -> 阻尼回稳；`prefers-reduced-motion` 下缩放恒为 `1`）、Lv.2 旋转分段声望环 / Lv.3 鎏金双光环 + `4` 颗环绕光点（`drawTierPrestigeBase`）与 `drawUpgradeBurst`（上升光柱、双层冲击波、`12` 颗确定性粒子、`LV.2 ↑` / `LV.3 MAX!` 或 `TIER 2 ↑` / `TIER 3 MAX` 浮动标签；减弱动效时跳过粒子）；
+  - **接入渲染层**：`sprites.ts` 的 `drawNode` 向后兼容地新增 `upgradeProgress?` 与 `reducedMotion`，并强化 Lv.2（鎏金描边）/ Lv.3（`#f5c84c` / `#ffd166` 金边金字 + 星冠 / 菱形徽记）等级徽章；`renderer.ts` 在 `observe()` 中处理 `node_upgraded`、`reset()` 清空，并在 `drawNodes` 之后、`drawThreats` 之前绘制前景爆发；
+  - **测试**：新增 `tests/apps/upgrade-visuals.test.ts`（`16` 枚 PNG 魔数与 IHDR 尺寸、双端档位 URL 与钳制、`null` 兜底、动效数学连续性与过冲、`createRenderer` 的 `observe` / `reset` 行为），双端 `src/*.ts` 均 `<= 500` 行。
+
 - `2026-11-25 22:36` 双世界循环 BGM 替换为 Google Gemini（Lyria）定制生成的纯器乐配乐并完成零跳变对拍精修：
   - [apps/crypt-warden](apps/crypt-warden/src/assets/audio/bgm-cemetery.mp3) 替换为 *《Vigil at the Iron Gate》*（Dark Orchestral Fantasy，`80.0 BPM` 对拍 `12` 小节 `36.000s` 无缝循环，`422.8 KB`，`mean=-20.6 dB` / `max=-5.5 dB`，解码接缝跳变降至 `L:0.0030 / R:0.0013`）；
   - [apps/ddos-bastion](apps/ddos-bastion/src/assets/audio/bgm-noc.mp3) 替换为 *《The 3 AM Perimeter》*（Dark Synthwave，`100.0 BPM` 对拍 `16` 小节 `38.400s` 无缝循环，`450.7 KB`，`mean=-20.1 dB` / `max=-6.2 dB`，解码接缝跳变降至 `L:0.0002 / R:0.0002`）；
@@ -56,6 +62,12 @@
 - `2026-11-20 01:12` 创建两个独立应用壳子 `apps/crypt-warden` 与 `apps/ddos-bastion`，各自包含 `DESIGN.md`、`src/blueprint.json`（5 波次、4 节点、4 威胁）及可编译的 Vite 入口壳子，并补充 `AGENTS.md`、`README.md` 与 `docs/KIRO_PLAYBOOK.md`。
 
 ## 最近验证
+
+- `2026-11-25 23:50` 双世界 Lv.2 / Lv.3 进化外观与升级光效全量门禁、Codex 两轮复审与真机浏览器升级实测通过：
+  - **16 枚进化 PNG 真透明像素校验通过**：全部为 `256x256` RGBA PNG（`bit=8, color=6`，四角透明度 `<= 1/255`，透明像素占比 `45.8%`--`75.5%`），目视核验与 Lv.1 风格统一且阶梯区分明确；
+  - **Codex 两轮交叉审查收敛至 `0 P0 / 0 P1`**：第 1 轮（`0 P0 / 0 P1 / 2 P2 / 2 P3`）经 `kiro-cli` 全数修复（按蓝图实际 `maxLevel` 显示等级与 `MAX`、首行 `y=0` 升级标签越界翻转与四边钳制、`prefers-reduced-motion` 下光柱与冲击波定宽、战场首行 Lv.3 精灵顶边安全下移）；第 2 轮复审维持 **`0 P0 / 0 P1`**，按两轮止损保留 `2 P2 / 3 P3` 待后续决定（弹出峰值帧按缩放后边界限幅、`840x624` 窄视口首行标签全程选边不跳变、窄视口首行 `MAX` 菱形顶角余量、进化贴图延后于首屏资源预载、金色升级色值纳入各端 `DESIGN.md` 与 `theme.ts`）；
+  - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：`4` 套 TypeScript 检查 `0` 错误、`pnpm test:core`（`2` 文件 / `9` 用例）、`pnpm test:apps`（`8` 文件 / `185` 用例，含新增 `tests/apps/upgrade-visuals.test.ts` 的 `49` 项断言）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配均通过；`packages/flow-defense-core/` 与双端 `game.ts` / `hud.ts` / `audio*.ts` 保持 `0` 改动，全部 `.ts` 文件均 `<= 495` 行（零本机绝对路径）；
+  - **内置浏览器实时升级实测通过**（`http://localhost:4175/`，`1280x720`）：双世界通过 `Blueprint` 临时上调预算至 `2000` 并部署全部 `4` 类防御单位，将其中两座升至 Lv.2、两座升至 Lv.3 MAX 后各自开启第 1 波交火；双方各 `8/8` 枚 `*-lv2` / `*-lv3` 资源均返回 HTTP `200`，`0` 控制台 / 页面 / 404 报错，Lv.2 / Lv.3 进化外形、`LV.3 MAX!` / `TIER 3 MAX` 上升光柱与双冲击波及常驻阶环目视清晰；预览服务保持在线供用户直接体验。
 
 - `2026-11-25 22:36` Gemini 定制 BGM 替换后的音频解码、Codex 两轮复审、全量门禁与内置浏览器实测通过：
   - **音频解码与无缝接缝校验**：`ffmpeg` 实测两首成品 MP3 有效解码、`mean_volume` 约 `-20 dB`、跨接缝节拍间隔稳定且采样跳变 `<= 0.003`（解决上轮 `0.20` 接缝跳变问题）；

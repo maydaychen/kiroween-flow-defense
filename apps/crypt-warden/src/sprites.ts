@@ -1,5 +1,6 @@
 import { getBlockedSprite, getCoreSprite, getNodeSprite, getThreatSprite } from "./sprite-assets";
-import { COLORS, FIELD, FONTS, rgba, threatColor, towerColor } from "./theme";
+import { COLORS, FIELD, rgba, threatColor, towerColor } from "./theme";
+import { drawLevelBadge, drawTierPrestigeBase, nodeTierScale, upgradePopTransform } from "./upgrade-fx";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -54,13 +55,26 @@ export function drawNode(
   cy: number,
   size: number,
   level: number,
-  tMs: number
+  tMs: number,
+  upgradeProgress?: number,
+  reducedMotion = false,
+  maxLevel = 3
 ): void {
   const u = size / 2;
   const color = towerColor(blueprintId);
   ctx.save();
   ctx.translate(cx, cy);
-  const sprite = getNodeSprite(blueprintId);
+  const sprite = getNodeSprite(blueprintId, level);
+  const pop = upgradeProgress === undefined ? null : upgradePopTransform(upgradeProgress, reducedMotion);
+  ctx.save();
+  if (pop) {
+    // Squash and pop around the plinth so the base stays planted.
+    ctx.translate(0, 0.36 * size);
+    ctx.scale(pop.scaleX, pop.scaleY);
+    ctx.translate(0, -0.36 * size);
+  }
+  if (level >= 2) drawTierPrestigeBase(ctx, 0, 0.08 * size, size, level, color, tMs, reducedMotion);
+  if (pop) drawAura(ctx, -0.04 * size, 0.85 * size, "#ffd166", 0.55 * pop.glow);
   if (sprite) {
     drawShadow(ctx, 0.36 * size, 0.34 * size, 0.13 * size, 0.52);
     const glowAlpha =
@@ -73,8 +87,11 @@ export function drawNode(
             : 0.16;
     drawAura(ctx, -0.04 * size, 0.54 * size, color, glowAlpha);
     const dy = blueprintId === "alchemical_mortar" ? Math.sin(tMs / 240) * 0.02 * size : 0;
-    const drawSize = size * 0.98;
-    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.04 * size + dy, drawSize, drawSize);
+    const drawSize = size * 0.98 * nodeTierScale(level);
+    // Keep an enlarged evolved sprite on the top row inside the canvas (battlefield tiles only, not HUD thumbnails).
+    const topY = -drawSize / 2 - 0.04 * size + dy;
+    const lift = size >= 40 ? Math.max(0, 2 - (cy + topY)) : 0;
+    ctx.drawImage(sprite, -drawSize / 2, topY + lift, drawSize, drawSize);
   } else {
     plinth(ctx, u);
     switch (blueprintId) {
@@ -161,16 +178,8 @@ export function drawNode(
     }
     }
   }
-  if (level > 0) {
-    ctx.beginPath();
-    ctx.arc(0.58 * u, 0.58 * u, 0.3 * u, 0, Math.PI * 2);
-    fillStroke(ctx, COLORS.bgSurface, color, 1.5);
-    ctx.fillStyle = COLORS.textParchment;
-    ctx.font = `700 ${Math.max(9, 0.36 * u)}px ${FONTS.telemetry}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(level), 0.58 * u, 0.6 * u);
-  }
+  ctx.restore();
+  drawLevelBadge(ctx, u, color, level, maxLevel);
   ctx.restore();
 }
 

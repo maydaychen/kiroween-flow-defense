@@ -1,7 +1,11 @@
 import { getBlockedSprite, getCoreSprite, getNodeSprite, getThreatSprite } from "./sprite-assets";
 import { COLORS, FONTS, beamColor, protocolCode, rgba, threatColor } from "./theme";
+import { drawTierPrestigeBase, nodeTierScale, upgradePopTransform } from "./upgrade-fx";
 
 type Ctx = CanvasRenderingContext2D;
+
+const GOLD = "#f5c84c";
+const GOLD_LIGHT = "#ffd166";
 
 /** Looping pose period per anomaly type, in ms (each within 200 to 2000). */
 export const THREAT_PERIOD_MS: Readonly<Record<string, number>> = {
@@ -68,17 +72,31 @@ function label(ctx: Ctx, text: string, x: number, y: number, px: number, color: 
   ctx.fillText(text, x, y);
 }
 
-function drawLevelBadge(ctx: Ctx, u: number, color: string, level: number): void {
+/** Level badge: Lv.1 telemetry, upgraded levels gilded trim, max level gold border, gold numeral and a diamond crest. */
+function drawLevelBadge(ctx: Ctx, u: number, color: string, level: number, maxLevel = 3): void {
   if (level <= 0) return;
+  const tier = level <= 1 ? 1 : level >= maxLevel ? 3 : 2;
   const r = Math.max(5, 0.28 * u);
+  const x = 0.92 * u;
+  const y = -0.92 * u + r * 0.4;
   ctx.beginPath();
-  ctx.rect(0.92 * u - r, -0.92 * u - r + r * 0.4, r * 2, r * 2);
-  fillStroke(ctx, COLORS.bgSurface, color, 1);
-  ctx.fillStyle = COLORS.textPhosphor;
+  ctx.rect(x - r, y - r, r * 2, r * 2);
+  fillStroke(ctx, COLORS.bgSurface, tier === 3 ? GOLD_LIGHT : tier === 2 ? GOLD : color, tier === 1 ? 1 : 2);
+  if (tier >= 2) {
+    ctx.strokeStyle = rgba(tier === 3 ? GOLD : GOLD_LIGHT, 0.55);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - r + 2.5, y - r + 2.5, r * 2 - 5, r * 2 - 5);
+  }
+  if (tier === 3) {
+    const cy = y - r - 0.14 * u;
+    poly(ctx, [[x, cy - 0.14 * u], [x + 0.1 * u, cy], [x, cy + 0.14 * u], [x - 0.1 * u, cy]]);
+    fillStroke(ctx, GOLD_LIGHT, GOLD, 1);
+  }
+  ctx.fillStyle = tier === 3 ? GOLD_LIGHT : COLORS.textPhosphor;
   ctx.font = `700 ${Math.max(9, 0.36 * u)}px ${FONTS.telemetry}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(String(level), 0.92 * u, -0.92 * u + r * 0.4 + 1);
+  ctx.fillText(String(level), x, y + 1);
 }
 
 /**
@@ -93,7 +111,10 @@ export function drawNode(
   cy: number,
   size: number,
   level: number,
-  tMs: number
+  tMs: number,
+  upgradeProgress?: number,
+  reducedMotion = false,
+  maxLevel = 3
 ): void {
   const u = size / 2;
   const color = beamColor(blueprintId);
@@ -101,15 +122,29 @@ export function drawNode(
   ctx.save();
   ctx.translate(cx, cy);
   const led = 0.5 + 0.5 * Math.sin(tMs / 260);
-  const sprite = getNodeSprite(blueprintId);
+  const sprite = getNodeSprite(blueprintId, level);
+  const pop = upgradeProgress === undefined ? null : upgradePopTransform(upgradeProgress, reducedMotion);
+  ctx.save();
+  if (pop) {
+    // Squash and pop around the base so the appliance stays planted on its mount.
+    ctx.translate(0, 0.36 * size);
+    ctx.scale(pop.scaleX, pop.scaleY);
+    ctx.translate(0, -0.36 * size);
+  }
+  if (level >= 2) drawTierPrestigeBase(ctx, 0, 0.08 * size, size, level, color, tMs, reducedMotion);
+  if (pop) drawAura(ctx, -0.04 * size, 0.85 * size, GOLD_LIGHT, 0.55 * pop.glow);
   if (sprite) {
     drawShadow(ctx, 0.36 * size, 0.36 * size, 0.13 * size, 0.54);
     drawAura(ctx, -0.04 * size, 0.56 * size, color, 0.16 + 0.06 * led);
-    const drawSize = size * 1.04;
-    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2 - 0.04 * size, drawSize, drawSize);
+    const drawSize = size * 1.04 * nodeTierScale(level);
+    // Keep an enlarged evolved sprite on the top row inside the canvas (battlefield tiles only, not HUD thumbnails).
+    const topY = -drawSize / 2 - 0.04 * size;
+    const lift = size >= 40 ? Math.max(0, 2 - (cy + topY)) : 0;
+    ctx.drawImage(sprite, -drawSize / 2, topY + lift, drawSize, drawSize);
     const code = protocolCode(blueprintId);
     if (code) drawProtocolBadge(ctx, code, u, color);
-    drawLevelBadge(ctx, u, color, level);
+    ctx.restore();
+    drawLevelBadge(ctx, u, color, level, maxLevel);
     ctx.restore();
     return;
   }
@@ -175,7 +210,8 @@ export function drawNode(
   }
   const code = protocolCode(blueprintId);
   if (code) label(ctx, code, 0, blueprintId === "rate_limiter" ? -0.2 * u : 0, Math.max(8, size * 0.2), COLORS.textPhosphor);
-  drawLevelBadge(ctx, u, color, level);
+  ctx.restore();
+  drawLevelBadge(ctx, u, color, level, maxLevel);
   ctx.restore();
 }
 

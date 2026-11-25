@@ -15,6 +15,7 @@ import { drawConsecratedPaths, drawCemeteryGround, drawNightAtmosphere } from ".
 import { drawNodeFoundations, drawOffPathScenery } from "./scenery-props";
 import { drawBlocked, drawCore, drawNode, drawShockRing, drawThreat, type Recoil } from "./sprites";
 import { COLORS, FONTS, rgba, towerColor } from "./theme";
+import { UPGRADE_FX_MS, drawUpgradeBurst, type UpgradeBurst } from "./upgrade-fx";
 import { cellKey, type SimulationEvent } from "@kiroween/flow-defense-core";
 
 export interface Renderer {
@@ -49,6 +50,8 @@ interface Frame {
   l: Layout;
   view: GameView;
   t: number;
+  w: number;
+  h: number;
 }
 
 function dashedCircle(f: Frame, x: number, y: number, r: number, color: string): void {
@@ -132,7 +135,7 @@ function drawWards(f: Frame, recoilByEnd: ReadonlyMap<string, RecoilWindow>, red
   }
 }
 
-function drawNodes(f: Frame): void {
+function drawNodes(f: Frame, upgradeBursts: readonly UpgradeBurst[], reducedMotion: boolean): void {
   const { ctx, l, view, t } = f;
   const { nodeTypes } = view.sim.blueprint;
   for (const node of view.sim.nodes) {
@@ -144,7 +147,21 @@ function drawNodes(f: Frame): void {
       ctx.lineWidth = 2;
       ctx.strokeRect(c.x - l.cellSize / 2 + 1, c.y - l.cellSize / 2 + 1, l.cellSize - 2, l.cellSize - 2);
     }
-    drawNode(ctx, node.blueprintId, c.x, c.y, l.cellSize, node.level, t);
+    const burst = upgradeBursts.find((b) => b.nodeId === node.id);
+    const progress = burst ? (t - burst.bornMs) / UPGRADE_FX_MS : undefined;
+    const maxLevel = nodeTypes.find((n) => n.id === node.blueprintId)?.maxLevel ?? 3;
+    drawNode(ctx, node.blueprintId, c.x, c.y, l.cellSize, node.level, t, progress, reducedMotion, maxLevel);
+  }
+}
+
+/** Foreground upgrade bursts: beam, shockwaves, particles and label above the evolved unit. */
+function drawUpgradeBursts(f: Frame, upgradeBursts: readonly UpgradeBurst[], reducedMotion: boolean): void {
+  const { ctx, l, t, w, h } = f;
+  for (const b of upgradeBursts) {
+    const progress = (t - b.bornMs) / UPGRADE_FX_MS;
+    if (progress < 0 || progress >= 1) continue;
+    const c = cellCenter(l, b.x, b.y);
+    drawUpgradeBurst(ctx, c.x, c.y, l.cellSize, b.level, towerColor(b.blueprintId), progress, reducedMotion, b.maxLevel ?? 3, w, h);
   }
 }
 
@@ -285,6 +302,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
   const recoilByEnd = new Map<string, RecoilWindow>();
   const calloutCooldown = new Map<string, number>();
   const callouts: Callout[] = [];
+  const upgradeBursts: UpgradeBurst[] = [];
 
   function observe(events: readonly SimulationEvent[], view: GameView, nowMs: number): void {
     for (const th of view.sim.threats) threatKindById.set(th.id, th.blueprintId);
@@ -312,6 +330,14 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
             if (callouts.length > MAX_CALLOUTS) callouts.shift();
           }
         }
+      } else if (ev.type === "node_upgraded") {
+        const node = view.sim.nodes.find((n) => n.id === ev.nodeId);
+        if (node) {
+          const bp = view.sim.blueprint.nodeTypes.find((n) => n.id === node.blueprintId);
+          const stale = upgradeBursts.findIndex((b) => b.nodeId === ev.nodeId);
+          if (stale >= 0) upgradeBursts.splice(stale, 1);
+          upgradeBursts.push({ nodeId: node.id, x: node.x, y: node.y, blueprintId: node.blueprintId, level: ev.level, maxLevel: bp?.maxLevel ?? 3, bornMs: nowMs });
+        }
       } else if (ev.type === "threat_leaked") {
         // Only the exit of the route this threat travelled recoils.
         const routeIndex = threatRouteById.get(ev.threatId);
@@ -321,6 +347,10 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
       }
     }
     while (callouts[0] && nowMs - callouts[0].bornMs >= CALLOUT_MS) callouts.shift();
+    for (let i = upgradeBursts.length - 1; i >= 0; i -= 1) {
+      const b = upgradeBursts[i];
+      if (b && (nowMs - b.bornMs >= UPGRADE_FX_MS || !view.sim.nodes.some((n) => n.id === b.nodeId))) upgradeBursts.splice(i, 1);
+    }
     for (const [id, until] of hitFlashUntil) if (until <= nowMs) hitFlashUntil.delete(id);
     for (const [key, until] of calloutCooldown) if (until <= nowMs) calloutCooldown.delete(key);
     const alive = new Set(view.sim.threats.map((th) => th.id));
@@ -336,6 +366,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     recoilByEnd.clear();
     calloutCooldown.clear();
     callouts.length = 0;
+    upgradeBursts.length = 0;
   }
 
   function render(view: GameView, nowMs: number): void {
@@ -363,7 +394,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
     // Only the exit cores recoil, so `layout` stays clean for pointer hit-testing and hover preview.
-    const f: Frame = { ctx, l: baseLayout, view, t: nowMs };
+    const f: Frame = { ctx, l: baseLayout, view, t: nowMs, w, h };
     drawCemeteryGround(ctx, baseLayout, map, w, h, nowMs);
     drawConsecratedPaths(ctx, baseLayout, view, nowMs);
     drawOffPathScenery(ctx, baseLayout, view, w, h);
@@ -372,7 +403,8 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     drawBuildHighlights(f);
     drawWards(f, recoilByEnd, reducedMotion);
     drawNodeFoundations(ctx, baseLayout, view);
-    drawNodes(f);
+    drawNodes(f, upgradeBursts, reducedMotion);
+    drawUpgradeBursts(f, upgradeBursts, reducedMotion);
     drawPreview(f);
     drawThreats(f, hitFlashUntil);
     drawNightAtmosphere(ctx, baseLayout, map, nowMs, reducedMotion);
