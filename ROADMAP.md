@@ -12,6 +12,10 @@
 
 ## 最近完成
 
+- `2026-11-25 22:36` 双世界循环 BGM 替换为 Google Gemini（Lyria）定制生成的纯器乐配乐并完成零跳变对拍精修：
+  - [apps/crypt-warden](apps/crypt-warden/src/assets/audio/bgm-cemetery.mp3) 替换为 *《Vigil at the Iron Gate》*（Dark Orchestral Fantasy，`80.0 BPM` 对拍 `12` 小节 `36.000s` 无缝循环，`422.8 KB`，`mean=-20.6 dB` / `max=-5.5 dB`，解码接缝跳变降至 `L:0.0030 / R:0.0013`）；
+  - [apps/ddos-bastion](apps/ddos-bastion/src/assets/audio/bgm-noc.mp3) 替换为 *《The 3 AM Perimeter》*（Dark Synthwave，`100.0 BPM` 对拍 `16` 小节 `38.400s` 无缝循环，`450.7 KB`，`mean=-20.1 dB` / `max=-6.2 dB`，解码接缝跳变降至 `L:0.0002 / R:0.0002`）；
+  - 同期更新 [docs/AUDIO_CREDITS.md](docs/AUDIO_CREDITS.md)、[README.md](README.md) 与 [portal/index.html](portal/index.html)，明确区分 `39` 个 CC0 1.0 Foley 音效与 `2` 首受 Google 服务条款及生成式 AI 禁止使用政策约束（含 SynthID 水印、非 CC0）的 Gemini 定制配乐（代码层零改动）。
 - `2026-11-25 00:05` 双世界音频引擎升级为“真实采样优先 + 无缝循环 BGM”，程序化合成器保留为零延迟兜底（零修改 `packages/flow-defense-core/`、双端 `game.ts` / `hud.ts` / `audio-voices.ts`，双端保持零跨应用导入）：
   - **41 个 CC0 `.mp3` 音频资产**：[apps/crypt-warden](apps/crypt-warden/src/audio-samples.ts) 接入 `21` 项（`19` 个 SFX：放置 `2`、4 类塔开火各 `2` 个变体、升级、出售、击杀 `2`、波次开始、波次清除、漏怪、胜利、失败；外加寒霜提示 `chill.mp3` 与 `80 BPM` 对拍、`36.00s` 的循环 BGM `bgm-cemetery.mp3`），[apps/ddos-bastion](apps/ddos-bastion/src/audio-samples.ts) 接入 `20` 项（`19` 个 SFX 与 `100 BPM` 对拍、`38.40s` 的循环 BGM `bgm-noc.mp3`）；素材来自 OpenGameArt / Kenney CC0 素材包，新增 `docs/AUDIO_CREDITS.md` 逐文件授权溯源表；仅 `audio-samples.ts` 静态导入 `.mp3`，仅 `main.ts` 导入该清单；
   - **采样器 `audio-sampler.ts`（双端各一份，均 `269` 行 / `<= 270` 行）**：`fetch` + `decodeAudioData` 预加载（BGM 优先、按 URL 去重）、变体轮询 `pickRoundRobinIndex`（不连续重复）、随机变调 `computePlaybackRate`（钳制于 `[0.75, 1.35]`）、立体声声像与混响发送；`throttleKey` 按发射单位限频（被限频的采样视为已播放，不再叠加合成蜂鸣）；蓝图驱动的寒霜提示 `chill` 采样层；BGM 淡入 `1.2s`，`duckGain` 作为独立乘法节点承担漏怪 / 胜负时的闪避压低与保持；`AbortController` 在 `close()` 时中止加载，`generation` 递增后完成的解码结果被丢弃；
@@ -53,6 +57,11 @@
 
 ## 最近验证
 
+- `2026-11-25 22:36` Gemini 定制 BGM 替换后的音频解码、Codex 两轮复审、全量门禁与内置浏览器实测通过：
+  - **音频解码与无缝接缝校验**：`ffmpeg` 实测两首成品 MP3 有效解码、`mean_volume` 约 `-20 dB`、跨接缝节拍间隔稳定且采样跳变 `<= 0.003`（解决上轮 `0.20` 接缝跳变问题）；
+  - **Codex 两轮交叉审查收敛至 `0 P0 / 0 P1`**：第 1 轮（`0 P0 / 0 P1 / 2 P2 / 0 P3`）经 `kiro-cli` 修复（撤除已废止条款表述、指向 Google ToS / Prohibited Use Policy 并同步 `portal/index.html` 的 `39 + 2` 口径）；第 2 轮维持 **`0 P0 / 0 P1`**，按两轮止损保留 `1 P2 / 1 P3` 待后续决策（`docs/AUDIO_CREDITS.md` 中 MIT 源码再分发与 Google 条款之间的适用边界澄清，及 `dist-site/` 静态站补齐可点击 `AUDIO_CREDITS` 副本/外链）；
+  - **`pnpm check && pnpm build:site` 全量通过**：4 套 TypeScript 检查 `0` 错误、`pnpm test:core`（`2` 文件 / `9` 用例）、`pnpm test:apps`（`7` 文件 / `136` 用例）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配均通过；
+  - **内置浏览器实测通过**（`http://localhost:4175/`，`1280x720`）：展示门户（`7/7` HTTP `200`）文案同步生效，Crypt Warden（`bgm-cemetery-CdKksV_I.mp3` 与全部 20 项外链 `.mp3` HTTP `200`）与 DDoS Bastion（`bgm-noc-CSIYUmBn.mp3` 与全部 14 项外链 `.mp3` HTTP `200`）均完成解锁与 Boss Demo、`0` 404 / 控制台 / 页面 / `decodeAudioData` 报错；本地预览服务保留在线以便用户直接试听。
 - `2026-11-25 00:38` 真实采样音频升级全量门禁、Codex 两轮复审与真机浏览器运行时/解码验收通过：
   - **Codex 两轮交叉审查收敛至 `0 P0 / 0 P1`**：第 1 轮（`0 P0 / 1 P1 / 3 P2 / 3 P3`）已通过 `kiro-cli` 全数修复（补齐 `docs/AUDIO_CREDITS.md` 41 文件逐条 CC0 溯源、按发射单位 `throttleKey` 限频、蓝图驱动 `chill` 采样层、`80 / 100 BPM` 节拍对齐 BGM、独立 `duckGain` 乘法闪避与保持、`AbortController` 加载中止、URL 身份轮播）；第 2 轮复审维持 **`0 P0 / 0 P1`**，按两轮止损保留 `2 P2 / 2 P3` 待用户试听后决定是否继续精修（寒霜主音与 `chill` 合并共占 1 声部、`bgm-cemetery.mp3` `36s` 接缝尚存 `0.20` 波形跳变、Bastion 部署/WAF 采样时长略超早期合成规格以及击杀限频时间戳串联边界）；
   - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：4 套 TypeScript 检查 `0` 错误、`pnpm test:core`（`2` 文件 / `9` 用例）、`pnpm test:apps`（`7` 文件 / `136` 用例，含 `audio-samples.test.ts` `32` 项）、`pnpm test:power`、`pnpm validate:blueprints` 与 `dist-site/` 装配均通过；`packages/flow-defense-core/`、`game.ts`、`hud.ts` 与 `audio-voices.ts` 保持 `0` 改动，全部 `.ts` 文件均 `<= 500` 行；

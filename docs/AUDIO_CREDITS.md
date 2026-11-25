@@ -2,9 +2,19 @@
 
 Both worlds bundle **41** `.mp3` files: **21** in `apps/crypt-warden/src/assets/audio/` and **20** in `apps/ddos-bastion/src/assets/audio/`.
 
-Every file is derived from one or more original recordings published on [OpenGameArt](https://opengameart.org/) under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) (public-domain dedication). CC0 requires no attribution. This table records provenance so each bundled file can be traced to its source and license.
+Of these 41 files, **39 sound effects** are derived from one or more original recordings published on [OpenGameArt](https://opengameart.org/) (including Kenney packs) under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) (public-domain dedication). CC0 requires no attribution.
 
-The originals were edited and normalized with `ffmpeg` (trimmed, layered, loudness-matched, faded, and encoded to `.mp3`). The two `bgm-*` files were additionally cut to beat-locked lengths so they loop seamlessly.
+The other **2 looping BGM tracks** (`bgm-cemetery.mp3`, `bgm-noc.mp3`) are bespoke instrumentals generated with Google Gemini (Lyria) through the consumer Gemini Apps (`gemini.google.com`). They are governed by the [Google Terms of Service](https://policies.google.com/terms) and the [Generative AI Prohibited Use Policy](https://policies.google.com/terms/generative-ai/use-policy).
+
+### Gemini BGM loops: terms and redistribution
+
+- **Ownership and distribution**: Under the Google Terms of Service, Google claims no ownership in generated outputs. The project authors generated and edited these two instrumental tracks (*"Vigil at the Iron Gate"* and *"The 3 AM Perimeter"*) for this MIT-licensed repository and permit their distribution as part of the project build (`bgm-cemetery.mp3`, `bgm-noc.mp3`), subject to Google's Terms of Service and Generative AI Prohibited Use Policy.
+- **Not CC0**: Both files carry **SynthID** watermarks and are **not** CC0 public domain. Purely AI-generated output may also lack independent copyright protection in some jurisdictions.
+- **Forks and commercial redistributors**: You must comply with Google's Terms of Service and Prohibited Use Policy for these two files, or replace them with your own CC0 or separately licensed loops at `bgm-cemetery.mp3` and `bgm-noc.mp3`.
+
+These tables record provenance so each bundled file can be traced to its source and license.
+
+The SFX originals were edited and normalized with `ffmpeg` (trimmed, layered, loudness-matched, faded, and encoded to `.mp3`). The two `bgm-*` files were generated tracks that were beat-locked and crossfaded with `ffmpeg` (seam jump <= `0.003` for `bgm-cemetery.mp3`, <= `0.0002` for `bgm-noc.mp3`) so they loop seamlessly.
 
 ## Crypt Warden (21 files)
 
@@ -30,7 +40,7 @@ The originals were edited and normalized with `ffmpeg` (trimmed, layered, loudne
 | `leak.mp3` | `creature_roar_01.ogg` + `slam_01.ogg` | `creature_roar_01.ogg`: [80-CC0-RPG-SFX](https://opengameart.org/content/80-cc0-rpg-sfx); `slam_01.ogg`: [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) | [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `victory.mp3` | `jingles_STEEL02.ogg` + `bell_03.ogg` | `jingles_STEEL02.ogg`: [Kenney 85 Short Music Jingles](https://opengameart.org/content/85-short-music-jingles); `bell_03.ogg`: [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) | [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `defeat.mp3` | `jingles_STEEL12.ogg` + `gong_02.ogg` | `jingles_STEEL12.ogg`: [Kenney 85 Short Music Jingles](https://opengameart.org/content/85-short-music-jingles); `gong_02.ogg`: [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) | [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `bgm-cemetery.mp3` | `cubed - clocktower.mp3` | [Clocktower](https://opengameart.org/content/clocktower) Beat-locked 36.00 s seamless loop at 80 BPM. | [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `bgm-cemetery.mp3` | *"Vigil at the Iron Gate"* (`Dark Orchestral Fantasy`): instrumental, beat-locked `36.00 s` seamless loop at `80 BPM` (`422.8 KB`) | Google Gemini (Lyria) | Creator-edited Gemini output under [Google ToS](https://policies.google.com/terms) & [Prohibited Use Policy](https://policies.google.com/terms/generative-ai/use-policy) (SynthID; non-CC0) |
 
 ## DDoS Bastion (20 files)
 
@@ -55,7 +65,7 @@ The originals were edited and normalized with `ffmpeg` (trimmed, layered, loudne
 | `leak.mp3` | `alarm.ogg` + `metal_08.ogg` | `alarm.ogg`: [Short Alarm](https://opengameart.org/content/short-alarm); `metal_08.ogg`: [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) | [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `victory.mp3` | `jingles_STEEL10.ogg` + `confirmation_001.ogg` | `jingles_STEEL10.ogg`: [Kenney 85 Short Music Jingles](https://opengameart.org/content/85-short-music-jingles); `confirmation_001.ogg`: [Kenney Interface Sounds](https://opengameart.org/content/interface-sounds) | [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `defeat.mp3` | `jingles_STEEL14.ogg` + `explosion_02.ogg` | `jingles_STEEL14.ogg`: [Kenney 85 Short Music Jingles](https://opengameart.org/content/85-short-music-jingles); `explosion_02.ogg`: [50 CC0 Sci-Fi SFX](https://opengameart.org/content/50-cc0-sci-fi-sfx) | [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `bgm-noc.mp3` | `streets_after_midnight.ogg` | [Streets After Midnight](https://opengameart.org/content/streets-after-midnight) Beat-locked 38.40 s seamless loop at 100 BPM. | [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `bgm-noc.mp3` | *"The 3 AM Perimeter"* (`Dark Synthwave`): instrumental, beat-locked `38.40 s` seamless loop at `100 BPM` (`450.7 KB`) | Google Gemini (Lyria) | Creator-edited Gemini output under [Google ToS](https://policies.google.com/terms) & [Prohibited Use Policy](https://policies.google.com/terms/generative-ai/use-policy) (SynthID; non-CC0) |
 
 ## Replacing or adding audio
 
