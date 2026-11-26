@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { validateActionBlueprint } from "@kiroween/flow-defense-core";
+import { getNodeIntervalMs, validateActionBlueprint, validateBlueprint } from "@kiroween/flow-defense-core";
 
 type Validator = (bp: unknown) => { valid: boolean; issues: { code: string; path: string }[] };
 
@@ -63,7 +63,19 @@ const MUTATIONS: [string, (bp: Bp) => void][] = [
   ["patrol min not finite", (bp) => (bp.enemies[0].patrolMinX = "bad")],
   ["goal out of bounds", (bp) => (bp.goal.x = bp.physics.worldWidth)],
   ["pickup heal negative", (bp) => (bp.pickups[0].heal = -1)],
-  ["enemies not array", (bp) => (bp.enemies = {})]
+  ["enemies not array", (bp) => (bp.enemies = {})],
+  ["tuning all valid", (bp) => Object.assign(bp.physics, { pitFallDamage: 0, stompDamage: 30, jumpCutGravityScale: 2, fallGravityScale: 1.4, apexHangThreshold: 60 })],
+  ["tuning at upper bounds", (bp) => Object.assign(bp.physics, { jumpCutGravityScale: 5, fallGravityScale: 5 })],
+  ["pitFallDamage negative", (bp) => (bp.physics.pitFallDamage = -1)],
+  ["pitFallDamage string", (bp) => (bp.physics.pitFallDamage = "25")],
+  ["stompDamage zero", (bp) => (bp.physics.stompDamage = 0)],
+  ["stompDamage infinite", (bp) => (bp.physics.stompDamage = Infinity)],
+  ["jumpCutGravityScale below 1", (bp) => (bp.physics.jumpCutGravityScale = 0.99)],
+  ["jumpCutGravityScale above 5", (bp) => (bp.physics.jumpCutGravityScale = 5.01)],
+  ["fallGravityScale zero", (bp) => (bp.physics.fallGravityScale = 0)],
+  ["fallGravityScale above 5", (bp) => (bp.physics.fallGravityScale = 7)],
+  ["apexHangThreshold negative", (bp) => (bp.physics.apexHangThreshold = -5)],
+  ["apexHangThreshold NaN", (bp) => (bp.physics.apexHangThreshold = Number.NaN)]
 ];
 
 const SOURCES = [
@@ -79,6 +91,9 @@ describe("core vs Power side-scroll-2d validator parity", () => {
       const core = validateActionBlueprint(bp);
       const pow = power.validateWorldBlueprint(bp);
       expect(pow.valid, JSON.stringify({ core: core.issues, power: pow.issues })).toBe(core.valid);
+      const tuning = (issues: { code: string; path: string }[]) =>
+        issues.filter((i) => i.code === "INVALID_PHYSICS_TUNING").map((i) => i.path);
+      expect(tuning(pow.issues)).toEqual(tuning(core.issues));
     });
   }
 
@@ -101,6 +116,122 @@ describe("core vs Power side-scroll-2d validator parity", () => {
     expect(() => validateActionBlueprint(bp)).not.toThrow();
     expect(validateActionBlueprint(bp).valid).toBe(true);
     expect(power.validateWorldBlueprint(bp).valid).toBe(true);
+  });
+});
+
+const GRID_MUTATIONS: [string, (bp: Bp) => void][] = [
+  ["unchanged", () => undefined],
+  ["upgrade tuning valid", (bp) => Object.assign(bp.nodeTypes[0], { upgradeRangeBonus: 0.4, upgradeIntervalScale: 0.85 })],
+  ["upgradeRangeBonus negative", (bp) => (bp.nodeTypes[0].upgradeRangeBonus = -1)],
+  ["upgradeRangeBonus string", (bp) => (bp.nodeTypes[0].upgradeRangeBonus = "1")],
+  ["upgradeIntervalScale zero", (bp) => (bp.nodeTypes[0].upgradeIntervalScale = 0)],
+  ["upgradeIntervalScale above 1", (bp) => (bp.nodeTypes[0].upgradeIntervalScale = 1.2)],
+  ["spawnOnDeath valid", (bp) => (bp.threatTypes[1].spawnOnDeath = { threatTypeId: bp.threatTypes[0].id, count: 6 })],
+  ["spawnOnDeath count 7", (bp) => (bp.threatTypes[1].spawnOnDeath = { threatTypeId: bp.threatTypes[0].id, count: 7 })],
+  ["spawnOnDeath count fractional", (bp) => (bp.threatTypes[1].spawnOnDeath = { threatTypeId: bp.threatTypes[0].id, count: 2.5 })],
+  ["spawnOnDeath not object", (bp) => (bp.threatTypes[1].spawnOnDeath = bp.threatTypes[0].id)],
+  ["spawnOnDeath unknown target", (bp) => (bp.threatTypes[1].spawnOnDeath = { threatTypeId: "ghost", count: 1 })],
+  ["spawnOnDeath self loop", (bp) => (bp.threatTypes[0].spawnOnDeath = { threatTypeId: bp.threatTypes[0].id, count: 1 })],
+  [
+    "spawnOnDeath two-node cycle",
+    (bp) => {
+      bp.threatTypes[0].spawnOnDeath = { threatTypeId: bp.threatTypes[1].id, count: 1 };
+      bp.threatTypes[1].spawnOnDeath = { threatTypeId: bp.threatTypes[0].id, count: 1 };
+    }
+  ],
+  [
+    "spawnOnDeath acyclic chain",
+    (bp) => {
+      const last = bp.threatTypes.length - 1;
+      bp.threatTypes[last].spawnOnDeath = { threatTypeId: bp.threatTypes[last - 1].id, count: 2 };
+      if (last >= 2) bp.threatTypes[last - 1].spawnOnDeath = { threatTypeId: bp.threatTypes[0].id, count: 3 };
+    }
+  ]
+];
+
+const GRID_SOURCES = ["apps/crypt-warden/src/blueprint.json", "power/skills/summon-defense-app/templates/blueprint.template.json"];
+const NEW_GRID_CODES = new Set([
+  "INVALID_UPGRADE_RANGE_BONUS",
+  "INVALID_UPGRADE_INTERVAL_SCALE",
+  "INVALID_SPAWN_ON_DEATH",
+  "UNKNOWN_SPAWN_ON_DEATH_THREAT",
+  "SPAWN_ON_DEATH_CYCLE"
+]);
+
+describe("core vs Power grid-flow validator parity for upgrade tuning and spawnOnDeath", () => {
+  for (const source of GRID_SOURCES) {
+    it.each(GRID_MUTATIONS)(`${source}: %s yields identical results`, (_name, mutate) => {
+      const bp = structuredClone(loadJson(source)) as Bp;
+      mutate(bp);
+      const core = validateBlueprint(bp);
+      const pow = power.validateWorldBlueprint(bp);
+      expect(pow.valid, JSON.stringify({ core: core.issues, power: pow.issues })).toBe(core.valid);
+      const pick = (issues: { code: string; path: string }[]) =>
+        issues.filter((i) => NEW_GRID_CODES.has(i.code)).map((i) => `${i.code}@${i.path}`);
+      expect(pick(pow.issues)).toEqual(pick(core.issues));
+    });
+  }
+});
+
+describe("Power grid-flow balance parity with the kernel", () => {
+  const analyzer = power as unknown as {
+    analyzeWaveBalance: (bp: unknown) => {
+      valid: boolean;
+      nodeEfficiency: { id: string; baseDps: number }[];
+      waves: { maxBreachDamage: number; unopposedBreachDamage: number; pressureRatio: number }[];
+      warnings: string[];
+    };
+  };
+
+  it("applies the kernel's 80ms fire-interval floor to baseDps and pressureRatio", () => {
+    const bp = structuredClone(loadJson(GRID_SOURCES[0]!)) as Bp;
+    const node = bp.nodeTypes[0];
+    node.fireIntervalMs = 20;
+    expect(validateBlueprint(bp).valid).toBe(true);
+    const report = analyzer.analyzeWaveBalance(bp);
+    const kernelDps = (node.damage * 1000) / getNodeIntervalMs(node, 1);
+    expect(getNodeIntervalMs(node, 1)).toBe(80);
+    expect(report.nodeEfficiency.find((n) => n.id === node.id)!.baseDps).toBe(Number(kernelDps.toFixed(2)));
+
+    const at80 = structuredClone(bp);
+    at80.nodeTypes[0].fireIntervalMs = 80;
+    expect(analyzer.analyzeWaveBalance(at80).waves.map((w) => w.pressureRatio)).toEqual(report.waves.map((w) => w.pressureRatio));
+  });
+
+  it("counts the worst-case leak of spawnOnDeath children in maxBreachDamage", () => {
+    const bp = structuredClone(loadJson(GRID_SOURCES[0]!)) as Bp;
+    const [parent, child] = [bp.threatTypes[0], bp.threatTypes[1]];
+    parent.integrityLoss = 1;
+    child.integrityLoss = 5;
+    delete child.spawnOnDeath;
+    parent.spawnOnDeath = { threatTypeId: child.id, count: 2 };
+    bp.waves = [{ waveNumber: 1, title: "Split", clearBonus: 0, groups: [{ threatTypeId: parent.id, count: 3, intervalMs: 500 }] }];
+    expect(validateBlueprint(bp).valid).toBe(true);
+    expect(analyzer.analyzeWaveBalance(bp).waves[0]!.maxBreachDamage).toBe(3 * 2 * 5);
+
+    parent.integrityLoss = 20;
+    expect(analyzer.analyzeWaveBalance(bp).waves[0]!.maxBreachDamage).toBe(3 * 20);
+  });
+
+  it("warns from unopposedBreachDamage (scheduled threats only), not the spawnOnDeath worst case", () => {
+    const bp = structuredClone(loadJson(GRID_SOURCES[0]!)) as Bp;
+    const [parent, child] = [bp.threatTypes[0], bp.threatTypes[1]];
+    parent.integrityLoss = 1;
+    child.integrityLoss = 5;
+    delete child.spawnOnDeath;
+    parent.spawnOnDeath = { threatTypeId: child.id, count: 2 };
+    bp.resources.maxIntegrity = 20;
+    bp.waves = [{ waveNumber: 1, title: "Split", clearBonus: 0, groups: [{ threatTypeId: parent.id, count: 3, intervalMs: 500 }] }];
+    expect(validateBlueprint(bp).valid).toBe(true);
+    const report = analyzer.analyzeWaveBalance(bp);
+    expect(report.waves[0]!.maxBreachDamage).toBe(30);
+    expect(report.waves[0]!.unopposedBreachDamage).toBe(3);
+    expect(report.warnings.some((w) => w.includes("unopposed breach damage (3)"))).toBe(true);
+
+    parent.integrityLoss = 7;
+    const strong = analyzer.analyzeWaveBalance(bp);
+    expect(strong.waves[0]!.unopposedBreachDamage).toBe(21);
+    expect(strong.warnings.some((w) => w.includes("unopposed breach damage"))).toBe(false);
   });
 });
 

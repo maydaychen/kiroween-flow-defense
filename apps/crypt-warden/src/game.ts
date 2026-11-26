@@ -9,12 +9,16 @@ import {
   type GridPoint,
   type NodeBlueprint,
   type PlacedNode,
+  type RejectionCode,
   type SimulationCommand,
   type SimulationEvent,
   type SimulationState,
   type TargetingMode,
   type WorldBlueprint
 } from "@kiroween/flow-defense-core";
+import { defeatLine, emptyTally, rejectionText, upgradeTargetMaxLevel, waveClearedLine, type WaveTally } from "./chronicle";
+
+export { rejectionText };
 
 /* ------------------------------------------------------------------ */
 /* Constants and vocabulary                                            */
@@ -27,6 +31,11 @@ export const BEAM_MS = 200;
 export const RING_MS = 500;
 export const POPUP_MS = 900;
 export const LEAK_FLASH_MS = 600;
+export const BOSS_BANNER_MS = 3200;
+/** Threat type whose arrival is announced with the Sovereign banner and global health bar. */
+export const BOSS_THREAT_ID = "necromancer_lich";
+export const BOSS_BANNER_TEXT = "THE LICH SOVEREIGN RISES";
+export const TARGET_CYCLE: readonly TargetingMode[] = ["first", "strongest", "closest"];
 
 /** Crypt Warden vigil vocabulary. Resource names come from the Blueprint. */
 export const VOCAB = {
@@ -162,6 +171,13 @@ export interface GameView {
   maxSlowMs: number;
   effectsClockMs: number;
   animClockMs: number;
+  /** Kills and rewards of the wave in progress, summarized into one Chronicle line. */
+  tally: WaveTally;
+  /** True once any tower has been placed this run; hides the opening guidance. */
+  hasBuilt: boolean;
+  bossBanner: { text: string; untilMs: number } | null;
+  /** Rejection code of the most recent refused command, for UI branching. */
+  lastRejection: RejectionCode | null;
 }
 
 export interface Inspector {
@@ -191,6 +207,8 @@ export interface Game {
   upgradeSelected(): void;
   sellSelected(): void;
   setTargeting(mode: TargetingMode): void;
+  /** Cycles the selected tower through first -> strongest -> closest. */
+  cycleTargeting(): void;
   inspect(): Inspector | null;
   retry(): void;
   drainEvents(): SimulationEvent[];
@@ -216,7 +234,11 @@ function freshView(blueprint: WorldBlueprint): GameView {
     toast: null,
     maxSlowMs: Math.max(0, ...blueprint.nodeTypes.map((n) => n.slowDurationMs ?? 0)),
     effectsClockMs: 0,
-    animClockMs: 0
+    animClockMs: 0,
+    tally: emptyTally(),
+    hasBuilt: false,
+    bossBanner: null,
+    lastRejection: null
   };
 }
 
@@ -229,6 +251,7 @@ export function createGame(blueprint: WorldBlueprint): Game {
   let seq = 0;
   let pendingCell: GridPoint | null = null;
   let queue: SimulationEvent[] = [];
+  let bossAnnouncedWave = -1;
   const { budgetLabel, integrityLabel } = blueprint.resources;
 
   const nodeName = (id: string): string => view.nodeNames.get(id)?.name ?? id;
@@ -248,11 +271,13 @@ export function createGame(blueprint: WorldBlueprint): Game {
     const now = view.effectsClockMs;
     switch (e.type) {
       case "wave_started":
+        view.tally = emptyTally();
         pushFeed(`Vigil wave ${e.waveNumber} begins: ${e.title}`, "info");
         break;
       case "node_placed": {
         const bp = blueprint.nodeTypes.find((n) => n.id === e.blueprintId);
         view.nodeNames.set(e.nodeId, { blueprintId: e.blueprintId, name: bp?.name ?? e.blueprintId });
+        view.hasBuilt = true;
         pushFeed(`${nodeName(e.nodeId)} consecrated at (${e.x}, ${e.y}) for ${e.cost} ${budgetLabel}`, "info");
         break;
       }
@@ -281,7 +306,8 @@ export function createGame(blueprint: WorldBlueprint): Game {
       }
       case "threat_eliminated": {
         view.eliminated += 1;
-        pushFeed(`${threatName(e.blueprintId)} laid to rest, +${e.reward} ${budgetLabel}`, "good");
+        view.tally.kills += 1;
+        view.tally.reward += e.reward;
         const pos = view.lastSeen.get(e.threatId);
         if (pos) view.effects.popups.push({ x: pos.x, y: pos.y, reward: Math.round(e.reward), bornMs: now });
         break;
@@ -292,13 +318,21 @@ export function createGame(blueprint: WorldBlueprint): Game {
         break;
       case "wave_cleared":
         view.wavesCleared += 1;
-        pushFeed(`Wave ${e.waveNumber} cleared, +${e.bonus} ${budgetLabel}`, "good");
+        pushFeed(waveClearedLine(e.waveNumber, e.bonus, view.tally, budgetLabel), "good");
+        view.tally = emptyTally();
         break;
       case "victory":
         pushFeed(`Victory: the crypt endures all ${e.totalWaves} waves`, "good");
         break;
       case "defeat":
-        pushFeed(`Defeat: the ward fell on wave ${e.waveNumber}`, "bad");
+        pushFeed(defeatLine(e.waveNumber, view.tally, budgetLabel), "bad");
+        view.tally = emptyTally();
+        break;
+      case "threat_spawned":
+        if (e.blueprintId === BOSS_THREAT_ID && bossAnnouncedWave !== view.sim.currentWaveIndex) {
+          bossAnnouncedWave = view.sim.currentWaveIndex;
+          view.bossBanner = { text: BOSS_BANNER_TEXT, untilMs: now + BOSS_BANNER_MS };
+        }
         break;
       default:
         break;
@@ -315,7 +349,8 @@ export function createGame(blueprint: WorldBlueprint): Game {
   function dispatch(cmd: SimulationCommand): boolean {
     const r = applyCommand(view.sim, cmd);
     if (!r.accepted) {
-      const text = r.reason && r.reason.length > 0 ? r.reason : VOCAB.rejected;
+      view.lastRejection = r.code ?? null;
+      const text = rejectionText(cmd, r.code, view.sim, budgetLabel, upgradeTargetMaxLevel(cmd, view.sim));
       pushFeed(text, "bad");
       view.toast = { text, untilMs: view.effectsClockMs + TOAST_MS };
       return false;
@@ -353,6 +388,7 @@ export function createGame(blueprint: WorldBlueprint): Game {
     fx.rings = fx.rings.filter((r) => now - r.bornMs < RING_MS);
     fx.popups = fx.popups.filter((p) => now - p.bornMs < POPUP_MS);
     if (view.toast && now >= view.toast.untilMs) view.toast = null;
+    if (view.bossBanner && now >= view.bossBanner.untilMs) view.bossBanner = null;
 
     if (view.sim.phase === "running" && view.speed !== "pause") {
       const r = stepSimulation(view.sim, frameDt(deltaMs, view.speed));
@@ -412,6 +448,12 @@ export function createGame(blueprint: WorldBlueprint): Game {
       const node = selectedNode();
       if (node) dispatch({ type: "SET_TARGETING", nodeId: node.id, mode });
     },
+    cycleTargeting(): void {
+      const node = selectedNode();
+      if (!node) return;
+      const next = TARGET_CYCLE[(TARGET_CYCLE.indexOf(node.targetingMode) + 1) % TARGET_CYCLE.length] ?? "first";
+      dispatch({ type: "SET_TARGETING", nodeId: node.id, mode: next });
+    },
     inspect(): Inspector | null {
       const node = selectedNode();
       const bp = node ? blueprint.nodeTypes.find((n) => n.id === node.blueprintId) : undefined;
@@ -430,6 +472,7 @@ export function createGame(blueprint: WorldBlueprint): Game {
       seq = 0;
       pendingCell = null;
       queue = [];
+      bossAnnouncedWave = -1;
     },
     drainEvents(): SimulationEvent[] {
       const out = queue;

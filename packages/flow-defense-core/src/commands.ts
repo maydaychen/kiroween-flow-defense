@@ -3,6 +3,7 @@ import { cellKey, expandOrthogonalRoute } from "./pathing.js";
 import type {
   PendingSpawn,
   PlacedNode,
+  RejectionCode,
   SimulationCommand,
   SimulationEvent,
   SimulationState,
@@ -69,22 +70,30 @@ export function createSimulation(blueprint: WorldBlueprint): SimulationState {
   };
 }
 
-function reject(state: SimulationState, reason: string) {
-  return { state, accepted: false, reason, events: [] as SimulationEvent[] };
+/** Result of `applyCommand`; rejected commands carry a human-readable `reason` and a structured `code`. */
+export interface CommandResult {
+  state: SimulationState;
+  accepted: boolean;
+  reason?: string;
+  code?: RejectionCode;
+  events: SimulationEvent[];
+}
+
+const TARGETING_MODES = new Set(["first", "strongest", "closest"]);
+
+function reject(state: SimulationState, reason: string, code: RejectionCode): CommandResult {
+  return { state, accepted: false, reason, code, events: [] };
 }
 
 /** Applies a player command immutably and returns the updated state plus emitted events. */
-export function applyCommand(
-  state: SimulationState,
-  cmd: SimulationCommand
-): { state: SimulationState; accepted: boolean; reason?: string; events: SimulationEvent[] } {
+export function applyCommand(state: SimulationState, cmd: SimulationCommand): CommandResult {
   if (cmd.type === "START_WAVE") {
     if (state.phase !== "idle" && state.phase !== "wave_clear") {
-      return reject(state, `Cannot start wave while phase is '${state.phase}'.`);
+      return reject(state, `Cannot start wave while phase is '${state.phase}'.`, "INVALID_PHASE");
     }
     const wave = state.blueprint.waves[state.currentWaveIndex];
     if (!wave) {
-      return reject(state, "All waves have already been completed.");
+      return reject(state, "All waves have already been completed.", "INVALID_PHASE");
     }
     const next = cloneState(state);
     next.phase = "running";
@@ -98,25 +107,25 @@ export function applyCommand(
   }
 
   if (state.phase === "victory" || state.phase === "defeat") {
-    return reject(state, `Simulation has already ended in '${state.phase}'.`);
+    return reject(state, `Simulation has already ended in '${state.phase}'.`, "INVALID_PHASE");
   }
 
   if (cmd.type === "PLACE_NODE") {
     const bp = state.blueprint.nodeTypes.find((n) => n.id === cmd.blueprintId);
-    if (!bp) return reject(state, `Unknown node blueprint '${cmd.blueprintId}'.`);
+    if (!bp) return reject(state, `Unknown node blueprint '${cmd.blueprintId}'.`, "UNKNOWN_ENTITY");
 
     const { width, height } = state.blueprint.map;
     if (!Number.isInteger(cmd.x) || !Number.isInteger(cmd.y) || cmd.x < 0 || cmd.x >= width || cmd.y < 0 || cmd.y >= height) {
-      return reject(state, `Coordinates (${cmd.x}, ${cmd.y}) are outside grid bounds.`);
+      return reject(state, `Coordinates (${cmd.x}, ${cmd.y}) are outside grid bounds.`, "INVALID_COMMAND");
     }
     if (state.occupiedCells.has(cellKey(cmd.x, cmd.y))) {
-      return reject(state, `Cell (${cmd.x}, ${cmd.y}) is occupied by a route or obstacle.`);
+      return reject(state, `Cell (${cmd.x}, ${cmd.y}) is occupied by a route or obstacle.`, "CELL_OCCUPIED");
     }
     if (state.nodes.some((n) => n.x === cmd.x && n.y === cmd.y)) {
-      return reject(state, `Cell (${cmd.x}, ${cmd.y}) already contains a placed node.`);
+      return reject(state, `Cell (${cmd.x}, ${cmd.y}) already contains a placed node.`, "CELL_OCCUPIED");
     }
     if (state.budget < bp.cost) {
-      return reject(state, `Insufficient budget: need ${bp.cost}, have ${state.budget}.`);
+      return reject(state, `Insufficient budget: need ${bp.cost}, have ${state.budget}.`, "INSUFFICIENT_BUDGET");
     }
 
     const next = cloneState(state);
@@ -146,13 +155,13 @@ export function applyCommand(
   if (cmd.type === "UPGRADE_NODE") {
     const next = cloneState(state);
     const node = next.nodes.find((n) => n.id === cmd.nodeId);
-    if (!node) return reject(state, `Unknown node '${cmd.nodeId}'.`);
+    if (!node) return reject(state, `Unknown node '${cmd.nodeId}'.`, "UNKNOWN_ENTITY");
     const bp = state.blueprint.nodeTypes.find((n) => n.id === node.blueprintId);
-    if (!bp) return reject(state, `Missing blueprint '${node.blueprintId}'.`);
-    if (node.level >= bp.maxLevel) return reject(state, `Node '${cmd.nodeId}' is already at max level.`);
+    if (!bp) return reject(state, `Missing blueprint '${node.blueprintId}'.`, "UNKNOWN_ENTITY");
+    if (node.level >= bp.maxLevel) return reject(state, `Node '${cmd.nodeId}' is already at max level.`, "MAX_LEVEL");
 
     const cost = getUpgradeCost(bp, node.level);
-    if (next.budget < cost) return reject(state, `Insufficient budget for upgrade: need ${cost}.`);
+    if (next.budget < cost) return reject(state, `Insufficient budget for upgrade: need ${cost}.`, "INSUFFICIENT_BUDGET");
 
     next.budget -= cost;
     node.level += 1;
@@ -166,7 +175,7 @@ export function applyCommand(
 
   if (cmd.type === "SELL_NODE") {
     const idx = state.nodes.findIndex((n) => n.id === cmd.nodeId);
-    if (idx === -1) return reject(state, `Unknown node '${cmd.nodeId}'.`);
+    if (idx === -1) return reject(state, `Unknown node '${cmd.nodeId}'.`, "UNKNOWN_ENTITY");
     const next = cloneState(state);
     const [removed] = next.nodes.splice(idx, 1);
     const refund = getSellRefund(removed!.totalInvested);
@@ -178,9 +187,13 @@ export function applyCommand(
     };
   }
 
+  if (cmd.type !== "SET_TARGETING") {
+    return reject(state, `Unsupported command '${String((cmd as { type?: unknown }).type)}'.`, "INVALID_COMMAND");
+  }
+  if (!TARGETING_MODES.has(cmd.mode)) return reject(state, `Unknown targeting mode '${cmd.mode}'.`, "INVALID_COMMAND");
   const next = cloneState(state);
   const node = next.nodes.find((n) => n.id === cmd.nodeId);
-  if (!node) return reject(state, `Unknown node '${cmd.nodeId}'.`);
+  if (!node) return reject(state, `Unknown node '${cmd.nodeId}'.`, "UNKNOWN_ENTITY");
   node.targetingMode = cmd.mode;
   return { state: next, accepted: true, events: [] };
 }

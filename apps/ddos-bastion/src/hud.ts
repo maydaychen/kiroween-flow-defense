@@ -1,9 +1,17 @@
 import type { ActionWorldBlueprint, ValidationIssue } from "@kiroween/flow-defense-core";
-import { createRetryGuard } from "./controls";
+import { createCachedSetter, el } from "./dom";
 import { SLA_ALARM_RATIO, VOCAB, zoneForX, type ActionGameView, type SkillCardSummary, type Speed } from "./game";
-import { buildPostmortem, formatDuration, formatPostmortemMarkdown, incidentIdFromBlueprint, type PostmortemSummary } from "./postmortem";
-import { getBrandSpriteUrl, getNodeSpriteUrl, getThreatSpriteUrl } from "./sprite-assets";
+import { createIntelBar } from "./intel-bar";
+import { formatDuration, incidentIdFromBlueprint } from "./postmortem";
+import { createRunOverlay } from "./run-overlay";
+import { getBrandSpriteUrl, getNodeSpriteUrl } from "./sprite-assets";
 import { cssVariables, protocolCode } from "./theme";
+
+// Re-exported so callers keep importing HUD helpers from "./hud".
+export { BOSS_PHASE_LABELS, bossPhaseKey, corridorPercent, threatOrderForZone } from "./intel-bar";
+
+/** Duration of the CSS shake on a skill card tapped during cooldown. */
+export const COOLDOWN_SHAKE_MS = 220;
 
 export interface HudHandlers {
   castSkill(index: number): void;
@@ -26,24 +34,11 @@ export interface Hud {
   resetRun(): void;
 }
 
-const SPEEDS: { id: Speed; label: string }[] = [
+/** Only 1x and HALT are offered; `game.ts` keeps the "2x" Speed for tests and tooling. */
+export const SPEEDS: readonly { id: Speed; label: string }[] = [
   { id: "1x", label: "1x" },
-  { id: "2x", label: "2x" },
   { id: "pause", label: "HALT" }
 ];
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls = "",
-  text = "",
-  attrs: Record<string, string> = {}
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text) node.textContent = text;
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  return node;
-}
 
 function applyTheme(): void {
   const style = document.documentElement.style;
@@ -213,7 +208,8 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
   controlsBox.append(
     el("h2", "", "Field Controls"),
     el("p", "controls-line", "A/D or Arrows: Move · W/Space: Jump & Double-Jump"),
-    el("p", "controls-line", "1-4: Cast Skill · Shift+1-4 or Button: Upgrade Lv.1→3")
+    el("p", "controls-line", "1-4: Cast Skill · Shift+1-4 or Button: Upgrade Lv.1→3"),
+    el("p", "controls-line", "P / Esc: HALT or resume the incident clock")
   );
 
   const chron = el("section", "chronicle");
@@ -222,100 +218,38 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
   chron.append(log);
   rail.append(dockWrap, controlsBox, chron);
 
-  const overlay = el("div", "overlay", "", { role: "dialog", "aria-modal": "true" });
-  overlay.hidden = true;
-  const sheet = el("div", "sheet");
-  // Focusable programmatically only, so opening the overlay can pull focus off underlying top-bar buttons.
-  sheet.tabIndex = -1;
-  const oKicker = el("div", "overlay-kicker");
-  const stamp = el("h2", "stamp");
-  const oStatus = el("p", "postmortem-status");
-  const oScore = el("dd", "num");
-  const oSla = el("dd", "num");
-  const oBoss = el("dd", "num");
-  const oElim = el("dd", "num");
-  const oDur = el("dd", "num");
-  const oInvested = el("dd", "num");
-  const oMvp = el("dd", "num");
-  const oList = el("dl");
-  for (const [label, dd] of [
-    ["Score", oScore],
-    [integrityLabel, oSla],
-    ["SYN Tsunami Boss", oBoss],
-    ["Anomalies mitigated", oElim],
-    ["Incident duration", oDur],
-    ["Compute invested", oInvested],
-    ["MVP Cloud Skill", oMvp]
-  ] as const) {
-    oList.append(el("dt", "", label), dd);
-  }
-  const overlayActions = el("div", "overlay-actions");
-  const copyPm = el("button", "copy-md", "Copy Postmortem (.md)", { type: "button" });
-  const retry = el("button", "replay", VOCAB.replay, { type: "button" });
-  const retryGuard = createRetryGuard();
-  const clockMs = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
-  retry.addEventListener("click", () => {
-    if (retryGuard.canActivate(clockMs())) h.retry();
-  });
-  overlayActions.append(copyPm, retry);
-  sheet.append(oKicker, stamp, oStatus, oList, overlayActions);
-  overlay.append(sheet);
-
-  let latestPm: PostmortemSummary | null = null;
-  let copyTimer = 0;
-  copyPm.addEventListener("click", () => {
-    if (!latestPm) return;
-    window.clearTimeout(copyTimer);
-    const md = formatPostmortemMarkdown(latestPm);
-    if (!navigator.clipboard?.writeText) {
-      copyPm.textContent = "Clipboard unavailable";
-      copyTimer = window.setTimeout(() => { copyPm.textContent = "Copy Postmortem (.md)"; }, 2200);
-      return;
-    }
-    void navigator.clipboard.writeText(md).then(
-      () => {
-        copyPm.textContent = "Copied .md!";
-        copyTimer = window.setTimeout(() => { copyPm.textContent = "Copy Postmortem (.md)"; }, 2000);
-      },
-      () => {
-        copyPm.textContent = "Copy blocked";
-        copyTimer = window.setTimeout(() => { copyPm.textContent = "Copy Postmortem (.md)"; }, 2200);
-      }
-    );
-  });
+  const cache = new Map<string, string>();
+  const set = createCachedSetter(cache);
+  const overlay = createRunOverlay(blueprint, set, { retry: () => h.retry(), isJumpHeld: () => h.isJumpHeld?.() ?? false });
+  const intel = createIntelBar(intelBar, blueprint, set);
 
   const shell = el("div", "shell");
-  shell.append(top, stage, rail, overlay);
+  shell.append(top, stage, rail, overlay.root);
   root.replaceChildren(shell);
 
-  const cache = new Map<string, string>();
-  const set = (key: string, value: string, apply: (v: string) => void): void => {
-    if (cache.get(key) === value) return;
-    cache.set(key, value);
-    apply(value);
-  };
-
-  function updateIntel(view: ActionGameView): void {
-    const boss = view.sim.enemies.find((e) => e.behavior === "boss");
-    const bossKey = boss ? `${Math.round(boss.hp)}/${boss.maxHp}:${boss.engaged}` : "none";
-    const zone = zoneForX(view.sim.player.x, blueprint.physics.worldWidth);
-    set("intel", `${zone.index}:${bossKey}`, () => {
-      const head = el("span", "intel-head");
-      const tag = el("span", `intel-tag ${zone.index === 3 ? "active" : ""}`, `Z0${zone.index}`);
-      head.append(tag, el("span", "intel-title", zone.label.replace(/^ZONE 0\d \/\/ /, "")));
-      const chips = blueprint.enemyTypes.map((et) => {
-        const chip = el("span", "intel-chip");
-        const iconUrl = getThreatSpriteUrl(et.id);
-        if (iconUrl) {
-          chip.append(el("img", "intel-icon", "", { src: iconUrl, alt: "", width: "20", height: "20", decoding: "async" }));
-        }
-        chip.append(el("span", "intel-name", et.name));
-        if (et.weakTag) chip.append(el("span", "intel-weak", `Weak:${et.weakTag}`));
-        if (et.resistTag) chip.append(el("span", "intel-res", `Res:${et.resistTag}`));
-        return chip;
-      });
-      intelBar.replaceChildren(head, ...chips);
-    });
+  /** Restarts the 220ms CSS shake on a card tapped during cooldown. */
+  let lastNudgeSeq = 0;
+  // One pending clear per card: a repeat tap cancels the old timer so the new shake runs its full length.
+  const nudgeTimers = new Map<number, number>();
+  function nudgeCard(view: ActionGameView): void {
+    const n = view.cooldownNudge;
+    if (!n || n.seq === lastNudgeSeq) return;
+    lastNudgeSeq = n.seq;
+    const idx = blueprint.skills.findIndex((sk) => sk.id === n.skillId);
+    const card = cardRefs[idx]?.card;
+    if (!card) return;
+    const pending = nudgeTimers.get(idx);
+    if (pending !== undefined) window.clearTimeout(pending);
+    card.classList.remove("cd-nudge");
+    void card.offsetWidth;
+    card.classList.add("cd-nudge");
+    nudgeTimers.set(
+      idx,
+      window.setTimeout(() => {
+        nudgeTimers.delete(idx);
+        card.classList.remove("cd-nudge");
+      }, COOLDOWN_SHAKE_MS + 40)
+    );
   }
 
   function updateLog(view: ActionGameView): void {
@@ -368,7 +302,7 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
       if (!ref) return;
       const { slot, blueprint: bp, damage, upgradeCost } = sk;
       const cdFrac = bp.cooldownMs > 0 ? Math.min(1, Math.max(0, slot.cooldownRemainingMs / bp.cooldownMs)) : 0;
-      ref.cdBar.style.width = `${Math.round((1 - cdFrac) * 100)}%`;
+      set(`skCd${i}`, `${Math.round((1 - cdFrac) * 100)}%`, (v) => (ref.cdBar.style.width = v));
       set(`skReady${i}`, String(slot.cooldownRemainingMs <= 0), (v) => ref.card.classList.toggle("on-cd", v !== "true"));
       set(`skTier${i}`, String(slot.level), (v) => {
         const lv = Number(v);
@@ -388,41 +322,10 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
       set(`skUpDis${i}`, String(cantUp), (v) => (ref.upBtn.disabled = v === "true"));
     });
 
-    updateIntel(view);
+    intel.update(view);
     updateLog(view);
-
-    const over = sim.phase === "victory" || sim.phase === "defeat";
-    set("overlay", over ? sim.phase : "", (v) => {
-      overlay.hidden = v === "";
-      overlay.classList.toggle("victory", v === "victory");
-      overlay.classList.toggle("defeat", v === "defeat");
-      stamp.textContent = v === "victory" ? VOCAB.victory : v === "defeat" ? VOCAB.defeat : "";
-      if (v === "") {
-        latestPm = null;
-        copyPm.textContent = "Copy Postmortem (.md)";
-        retryGuard.close();
-      } else {
-        retryGuard.open(clockMs());
-        // Move focus off any top-bar button (e.g. RESTART) so Enter cannot bypass the Retry guard window.
-        sheet.focus();
-      }
-    });
-    // Focus Retry only after the grace window and once Space is released, so a held jump never auto-clicks it.
-    // Leave focus alone if the player already tabbed to Copy Postmortem.
-    if (over && retryGuard.takeFocus(clockMs(), h.isJumpHeld?.() ?? false) && document.activeElement !== copyPm) retry.focus();
-    if (over) {
-      const pm = buildPostmortem(view, blueprint);
-      latestPm = pm;
-      set("oKicker", `${pm.incidentId} // 3AM SRE POSTMORTEM`, (v) => (oKicker.textContent = v));
-      set("oStatus", pm.headline, (v) => (oStatus.textContent = v));
-      set("oScore", String(pm.score), (v) => (oScore.textContent = v));
-      set("oSla", pm.slaRemaining, (v) => (oSla.textContent = v));
-      set("oBoss", pm.bossStatus, (v) => (oBoss.textContent = v));
-      set("oElim", String(pm.anomaliesMitigated), (v) => (oElim.textContent = v));
-      set("oDur", pm.durationLabel, (v) => (oDur.textContent = v));
-      set("oInvested", String(pm.computeInvested), (v) => (oInvested.textContent = v));
-      set("oMvp", pm.mvpSkill, (v) => (oMvp.textContent = v));
-    }
+    nudgeCard(view);
+    overlay.update(view);
   }
 
   function setMuted(muted: boolean): void {

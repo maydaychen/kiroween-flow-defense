@@ -87,8 +87,9 @@ components:
 ## Layout & Spacing
 
 - High-density single-screen NOC action layout (`1280x720+`, responsive down to `1024x768`):
-  - **Hero Telemetry Strip** (`48px` top bar): Incident ID & SRE Guardian icon, `Compute` budget, `SLA %` integrity, Zone progress, Score, Run Timer, Simulation Rate (`1x` / `2x` / `HALT`), **`Boss Arena Demo`** shortcut, **`Blueprint`** Lab button, Sound Toggle, and **`LAUNCH RUN`** / Restart CTA.
-  - **Side-Scroll Viewport**: Full-bleed Canvas 2D platformer viewport (`devicePixelRatio`-scaled) across the 3-zone `3600x640` corridor (`Ingress Edge`, `Middleware Catwalks`, `Origin Core Boss Arena`) with smooth horizontal camera tracking, parallax NOC floorscape (`bg-noc-scene`), tiled rack platforms (`tile-rack-floor`), locked core props, 13 Compute/Heal pickups, hero sprite with jump/stomp/invulnerability animations, patrolling/charging/turret anomalies + Boss health bar, floating `WEAK!` / `RESIST` / `STOMP!` callouts, and evolved `Lv.2`/`Lv.3` skill burst VFX.
+  - **Hero Telemetry Strip** (`48px` top bar): Incident ID & SRE Guardian icon, `Compute` budget, `SLA %` integrity, Zone progress, Score, Run Timer, Simulation Rate (`1x` / `HALT`, also toggled with `P` / `Esc`), **`Boss Arena Demo`** shortcut, **`Blueprint`** Lab button, Sound Toggle, and **`LAUNCH RUN`** / Restart CTA.
+  - **Side-Scroll Viewport**: Full-bleed Canvas 2D platformer viewport (`devicePixelRatio`-scaled) across the 3-zone `3600x640` corridor (`Ingress Edge`, `Middleware Catwalks`, `Origin Core Boss Arena`) with smooth horizontal camera tracking, parallax NOC floorscape (`bg-noc-scene`), tiled rack platforms (`tile-rack-floor`), locked core props, 13 Compute/Heal pickups, hero sprite with jump/stomp/landing-squash/invulnerability animations, patrolling/charging/turret anomalies (SQLi turrets show a muzzle charge ring during their `350ms` windup) + Boss health bar, damage numbers on every hit with highlighted `WEAK!` / `RESIST` / `STOMP!` callouts, a `55ms` hit-stop on stomps and boss hits, `4`--`6px` / `120ms` canvas-only shake and pixel debris on defeats (both off under `prefers-reduced-motion`), and evolved `Lv.2`/`Lv.3` skill burst VFX.
+  - **Threat Intel Bar** (below the viewport): `3600px` corridor progress track with player, Boss, and Origin Core markers; fixed `SYN Flood Tsunami` meter (`STANDBY` / `ENGAGED` / `PHASE 2 // SURGE` / `MITIGATED`) that only updates its fill width and text; Weak/Res chips ordered by the current Zone's threats.
   - **4-Skill Action Dock (`[1]`--`[4]`) & Upgrade Rail**: Right-rail / action dock displaying the four active cloud hero skills (`CDN` Dash Shield, `LIM` Slow Nova, `WAF` Pierce Beam, `POOL` Homing Volley), live cooldown sweep, `damageTag`, current tier (`Lv.1`..`Lv.3` evolved icon), and one-click / `Shift+[1]..[4]` **Upgrade** (`Lv.1 -> Lv.2 -> Lv.3`) actions.
   - **Live Syslog & Tactical Controls**: Real-time monospace syslog driven by `ActionEvent[]`, concise platformer control hints (`A/D` or Arrows to move, `Space/W/Up` to jump/double-jump, `1-4` to cast, `Shift+1-4` or card button to upgrade `Lv.1..Lv.3`), **Boss Arena Demo** (`JUMP_TO_BOSS`), **Live Blueprint Lab** (`<dialog>` JSON validator & hot-reload), and **3 AM SRE Postmortem** overlay with `Copy Postmortem (.md)`.
 
@@ -102,9 +103,10 @@ components:
 
 ## Components
 
-- **Skill Action Cards (`[1]`--`[4]`)**: Show hotkey `[1]`..`[4]`, protocol code (`CDN`, `LIM`, `WAF`, `POOL`), `damageTag`, live cooldown fill, current tier (`Lv.1`--`Lv.3` evolved sprite), and `UPG` cost button (`Lv.1 -> Lv.2 -> Lv.3`).
+- **Skill Action Cards (`[1]`--`[4]`)**: Show hotkey `[1]`..`[4]`, protocol code (`CDN`, `LIM`, `WAF`, `POOL`), `damageTag`, live cooldown fill, current tier (`Lv.1`--`Lv.3` evolved sprite), and `UPG` cost button (`Lv.1 -> Lv.2 -> Lv.3`). A cast during cooldown shakes the card for `220ms` with a short low pulse instead of a Syslog line or Toast; other rejections show Runbook copy mapped from the kernel `RejectionCode`.
 - **Live Blueprint Lab (`<dialog>`)**: Validates inline `ActionWorldBlueprint` (`mode: "side-scroll-2d"`) JSON live via `@kiroween/flow-defense-core` and hot-reloads the running stage on **`Validate & Apply`**.
-- **Boss Arena Demo**: Repositions the hero into the final `SYN Flood Tsunami` boss arena with upgraded `Lv.2`/`Lv.3` skills for instant 1-click showcase play.
+- **Boss Arena Demo**: Repositions the hero into the final `SYN Flood Tsunami` boss arena with upgraded `Lv.2`/`Lv.3` skills for instant 1-click showcase play. `?demo=boss` deep-links straight into it.
+- **Run_Overlay personal best**: Victories update a per-blueprint `localStorage` record (best score, fastest clear; Boss Demo clears use a separate slot) and show a `NEW BEST!` badge; the record line is included in the copied postmortem `.md`.
 
 ## Do's and Don'ts
 

@@ -1,17 +1,19 @@
-import type {
-  ActionEnemyBlueprint,
-  ActionEvent,
-  ActionState,
-  ActiveActionEnemy
-} from "./action-types.js";
-import { computeActualDamage } from "./combat.js";
+import type { ActionEvent, ActionPhysicsBlueprint, ActionPlayerState, ActionState, PlatformRect } from "./action-types.js";
 
 export const PLAYER_WIDTH = 34;
 export const PLAYER_HEIGHT = 44;
 /** Upper bound of one fixed physics substep; validators use it for the anti-tunneling fall-speed bound. */
 export const MAX_ACTION_SUBSTEP_MS = 16;
-const STOMP_RAW_DAMAGE = 25;
-const INVULN_DURATION_MS = 900;
+export const INVULN_DURATION_MS = 900;
+/** Movement input is ignored for this long after a hurt knockback. */
+export const KNOCKBACK_LOCK_MS = 140;
+export const DEFAULT_PIT_FALL_DAMAGE = 25;
+export const DEFAULT_JUMP_CUT_GRAVITY_SCALE = 1.55;
+export const DEFAULT_FALL_GRAVITY_SCALE = 1;
+export const APEX_HANG_GRAVITY_SCALE = 0.6;
+export const PIT_RESPAWN_INVULN_MS = 1200;
+/** Horizontal inset kept between a recorded safe point and the platform edge. */
+const SAFE_EDGE_INSET = 24;
 
 export function rectsOverlap(
   ax: number,
@@ -26,94 +28,63 @@ export function rectsOverlap(
   return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
 }
 
-export function getDamageEffectiveness(
-  damageTag: string,
-  target: ActionEnemyBlueprint
-): "weak" | "resist" | "normal" {
-  if (target.weakTag === damageTag) return "weak";
-  if (target.resistTag === damageTag) return "resist";
-  return "normal";
+/** Gravity multiplier for the current airborne state (jump cut, apex hang, or fall). */
+export function getGravityScale(physics: ActionPhysicsBlueprint, p: ActionPlayerState, jumpHeld: boolean): number {
+  if (!jumpHeld && p.vy < 0) return physics.jumpCutGravityScale ?? DEFAULT_JUMP_CUT_GRAVITY_SCALE;
+  const apex = physics.apexHangThreshold ?? 0;
+  if (!p.grounded && apex > 0 && Math.abs(p.vy) < apex) return APEX_HANG_GRAVITY_SCALE;
+  if (p.vy > 0) return physics.fallGravityScale ?? DEFAULT_FALL_GRAVITY_SCALE;
+  return 1;
 }
 
-export function damageEnemy(
-  next: ActionState,
-  enemy: ActiveActionEnemy,
-  rawDamage: number,
-  damageTag: string,
-  source: string,
-  enemyBpMap: ReadonlyMap<string, ActionEnemyBlueprint>,
-  events: ActionEvent[]
-): number {
-  if (enemy.hp <= 0) return 0;
-  const enemyBp = enemyBpMap.get(enemy.blueprintId);
-  if (!enemyBp) return 0;
-
-  const dealt = computeActualDamage(rawDamage, damageTag, enemyBp);
-  enemy.hp = Math.max(0, enemy.hp - dealt);
-  enemy.hitFlashMs = 140;
-
-  events.push({
-    type: "enemy_hit",
-    enemyId: enemy.id,
-    blueprintId: enemy.blueprintId,
-    damage: dealt,
-    damageTag,
-    effectiveness: getDamageEffectiveness(damageTag, enemyBp),
-    x: enemy.x + enemy.width / 2,
-    y: enemy.y + enemy.height / 2,
-    source
-  });
-
-  if (enemy.hp === 0) {
-    next.budget += enemyBp.reward;
-    next.score += enemyBp.reward * 10;
-    events.push({
-      type: "enemy_defeated",
-      enemyId: enemy.id,
-      blueprintId: enemy.blueprintId,
-      reward: enemyBp.reward,
-      isBoss: enemy.behavior === "boss",
-      x: enemy.x + enemy.width / 2,
-      y: enemy.y + enemy.height / 2
-    });
+/**
+ * Records a respawn point on `plat`, inset from both edges (or centered when the platform is narrow).
+ * The full hitbox must be clear of every platform; otherwise the current standing spot is tried, and
+ * when neither is clean the previous safe point is kept so a respawn never lands inside a wall.
+ */
+function recordSafePoint(p: ActionPlayerState, plat: PlatformRect, platforms: PlatformRect[], worldWidth: number): void {
+  const clampX = (x: number): number => Math.max(0, Math.min(worldWidth - p.width, x));
+  const minX = plat.x + SAFE_EDGE_INSET;
+  const maxX = plat.x + plat.width - p.width - SAFE_EDGE_INSET;
+  const inset = maxX >= minX ? Math.max(minX, Math.min(maxX, p.x)) : plat.x + (plat.width - p.width) / 2;
+  const y = plat.y - p.height;
+  const isClear = (x: number): boolean =>
+    !platforms.some((o) => rectsOverlap(x, y, p.width, p.height, o.x, o.y, o.width, o.height));
+  for (const x of [clampX(inset), clampX(p.x)]) {
+    if (isClear(x)) {
+      p.lastSafeX = x;
+      p.lastSafeY = y;
+      return;
+    }
   }
-
-  return dealt;
 }
 
-export function damagePlayer(
-  next: ActionState,
-  rawDamage: number,
-  sourceX: number,
-  source: string,
-  events: ActionEvent[]
-): void {
-  if (next.phase !== "running" || rawDamage <= 0) return;
-  if (next.player.shieldRemainingMs > 0 || next.player.invulnRemainingMs > 0) return;
-
-  const dmg = Math.max(1, Math.round(rawDamage));
-  next.integrity = Math.max(0, next.integrity - dmg);
-  next.player.invulnRemainingMs = INVULN_DURATION_MS;
-
-  const playerCenterX = next.player.x + next.player.width / 2;
-  const dir = playerCenterX < sourceX ? -1 : 1;
-  next.player.vx = dir * next.blueprint.physics.moveSpeed * 1.1;
-  next.player.vy = Math.min(next.player.vy, next.blueprint.physics.jumpVelocity * 0.45);
-  next.player.grounded = false;
-
-  events.push({
-    type: "player_damaged",
-    damage: dmg,
-    integrityRemaining: next.integrity,
-    source
-  });
-
-  if (next.integrity === 0) {
+/** Applies pit damage, then either respawns at the last safe point or ends the run with `pit_fall`. */
+function handlePitFall(next: ActionState, events: ActionEvent[]): void {
+  const { physics } = next.blueprint;
+  const p = next.player;
+  const lost = Math.min(next.integrity, physics.pitFallDamage ?? DEFAULT_PIT_FALL_DAMAGE);
+  next.integrity = Math.max(0, next.integrity - lost);
+  events.push({ type: "player_damaged", damage: lost, integrityRemaining: next.integrity, source: "pit" });
+  if (next.integrity <= 0) {
     next.phase = "defeat";
-    events.push({ type: "defeat", reason: "integrity_zero" });
+    events.push({ type: "defeat", reason: "pit_fall" });
+    return;
   }
+  p.x = p.lastSafeX;
+  p.y = p.lastSafeY;
+  p.vx = 0;
+  p.vy = 0;
+  p.grounded = false;
+  p.coyoteRemainingMs = physics.coyoteMs;
+  p.jumpsUsed = 0;
+  p.jumpBufferRemainingMs = 0;
+  p.dashRemainingMs = 0;
+  p.knockbackRemainingMs = 0;
+  p.invulnRemainingMs = Math.max(p.invulnRemainingMs, PIT_RESPAWN_INVULN_MS);
 }
 
+/** Advances player movement, jumping, and platform collisions; returns the hitbox bottom before vertical motion. */
 export function stepPlayerPhysics(
   next: ActionState,
   subDt: number,
@@ -124,6 +95,7 @@ export function stepPlayerPhysics(
   const dtSec = subDt / 1000;
 
   p.invulnRemainingMs = Math.max(0, p.invulnRemainingMs - subDt);
+  p.knockbackRemainingMs = Math.max(0, p.knockbackRemainingMs - subDt);
   p.shieldRemainingMs = Math.max(0, p.shieldRemainingMs - subDt);
   p.dashRemainingMs = Math.max(0, p.dashRemainingMs - subDt);
   p.novaRemainingMs = Math.max(0, p.novaRemainingMs - subDt);
@@ -132,7 +104,7 @@ export function stepPlayerPhysics(
 
   if (p.dashRemainingMs > 0) {
     p.vx = p.facing * physics.moveSpeed * 2.2;
-  } else if (p.invulnRemainingMs <= INVULN_DURATION_MS - 140) {
+  } else if (p.knockbackRemainingMs <= 0) {
     const dir = (next.input.right ? 1 : 0) - (next.input.left ? 1 : 0);
     p.vx = dir * physics.moveSpeed;
     if (dir !== 0) {
@@ -158,7 +130,7 @@ export function stepPlayerPhysics(
     }
   }
 
-  const gravScale = !next.input.jumpHeld && p.vy < 0 ? 1.55 : 1;
+  const gravScale = getGravityScale(physics, p, next.input.jumpHeld);
   p.vy = Math.min(physics.maxFallSpeed, p.vy + physics.gravity * gravScale * dtSec);
 
   p.x = Math.max(0, Math.min(physics.worldWidth - p.width, p.x + p.vx * dtSec));
@@ -189,6 +161,7 @@ export function stepPlayerPhysics(
       p.grounded = true;
       p.coyoteRemainingMs = physics.coyoteMs;
       p.jumpsUsed = 0;
+      recordSafePoint(p, plat, platforms, physics.worldWidth);
       if (!wasGrounded) {
         events.push({ type: "player_landed", x: p.x, y: p.y });
       }
@@ -196,44 +169,8 @@ export function stepPlayerPhysics(
   }
 
   if (p.y > physics.worldHeight + 32) {
-    const lost = next.integrity;
-    next.integrity = 0;
-    next.phase = "defeat";
-    events.push({ type: "player_damaged", damage: lost, integrityRemaining: 0, source: "pit" });
-    events.push({ type: "defeat", reason: "pit_fall" });
+    handlePitFall(next, events);
   }
 
   return prevBottom;
-}
-
-export function resolveEnemyContacts(
-  next: ActionState,
-  prevBottom: number,
-  enemyBpMap: ReadonlyMap<string, ActionEnemyBlueprint>,
-  events: ActionEvent[]
-): void {
-  const p = next.player;
-  for (const enemy of next.enemies) {
-    if (enemy.hp <= 0 || next.phase !== "running") continue;
-    if (!rectsOverlap(p.x, p.y, p.width, p.height, enemy.x, enemy.y, enemy.width, enemy.height)) continue;
-
-    const isStomp =
-      enemy.behavior !== "boss" &&
-      p.vy > 0 &&
-      prevBottom <= enemy.y + enemy.height * 0.58;
-
-    if (isStomp) {
-      damageEnemy(next, enemy, STOMP_RAW_DAMAGE, "stomp", "stomp", enemyBpMap, events);
-      p.vy = next.blueprint.physics.jumpVelocity * 0.72;
-      p.grounded = false;
-      p.jumpsUsed = 0;
-      p.invulnRemainingMs = Math.max(p.invulnRemainingMs, 150);
-      continue;
-    }
-
-    const enemyBp = enemyBpMap.get(enemy.blueprintId);
-    if (enemyBp && enemyBp.contactDamage > 0) {
-      damagePlayer(next, enemyBp.contactDamage, enemy.x + enemy.width / 2, enemy.id, events);
-    }
-  }
 }

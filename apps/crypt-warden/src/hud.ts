@@ -1,6 +1,8 @@
 import type { PlacedNode, TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
 import { VOCAB, type GameView, type Inspector, type Speed } from "./game";
 import { getBrandSpriteUrl, getNodeSpriteUrl, getThreatSpriteUrl } from "./sprite-assets";
+import { KEYS_TEXT, bannerFor } from "./guidance";
+import { formatElapsed, type RecordOutcome } from "./records";
 import { drawNode } from "./sprites";
 import { cssVariables } from "./theme";
 
@@ -21,6 +23,8 @@ export interface Hud {
   readonly stage: HTMLElement;
   update(view: GameView, inspector: Inspector | null): void;
   setMuted(muted: boolean): void;
+  /** Shows (or clears, with null) the best-record panel on the victory sheet. */
+  setRecord(outcome: RecordOutcome | null): void;
   /** Clears the whole-run appliance history. Call when a run restarts. */
   resetRun(): void;
 }
@@ -157,7 +161,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     dock.append(card);
     return card;
   });
-  dockWrap.append(dock);
+  dockWrap.append(dock, el("p", "keys", "1-4 Select \u00b7 Space Start Vigil"));
 
   const insp = el("section", "inspector");
   insp.append(el("h2", "", "Inspector"));
@@ -189,7 +193,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   const actions = el("div", "actions");
   actions.append(upgrade, sell);
   detail.append(dRow, stats, targeting, actions);
-  insp.append(hint, detail);
+  insp.append(hint, detail, el("p", "keys", KEYS_TEXT));
 
   const chron = el("section", "chronicle");
   chron.append(el("h2", "", VOCAB.chronicle));
@@ -221,7 +225,12 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   }
   const replay = el("button", "replay", VOCAB.replay, { type: "button" });
   replay.addEventListener("click", () => h.retry());
-  sheet.append(stamp, oList, replay);
+  const record = el("div", "record");
+  record.hidden = true;
+  const recordBadge = el("span", "record-badge", "NEW BEST!");
+  const recordText = el("p", "record-text num");
+  record.append(recordBadge, recordText);
+  sheet.append(stamp, oList, record, replay);
   overlay.append(sheet);
 
   const shell = el("div", "shell");
@@ -258,10 +267,12 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     const canStart = sim.phase === "idle" || sim.phase === "wave_clear";
     set("start", String(canStart), (v) => (start.disabled = v !== "true"));
 
-    const showBanner = sim.phase === "running" && sim.waveElapsedMs < 2400;
-    set("banner", showBanner ? `Wave ${current} \u00b7 ${nextTitle}` : "", (v) => {
-      banner.textContent = v;
+    const b = bannerFor(view, `Wave ${current} \u00b7 ${nextTitle}`);
+    set("banner", b ? `${b.kind}|${b.text}` : "", (v) => {
+      banner.textContent = b?.text ?? "";
       banner.classList.toggle("show", v !== "");
+      banner.classList.toggle("boss", b?.kind === "boss");
+      banner.classList.toggle("guide", b?.kind === "guide");
     });
     const toastText = view.toast && view.effectsClockMs < view.toast.untilMs ? view.toast.text : "";
     set("toast", toastText, (v) => {
@@ -378,9 +389,20 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     mute.setAttribute("aria-pressed", String(muted));
   }
 
-  function resetRun(): void {
-    runNodes.clear();
+  function setRecord(o: RecordOutcome | null): void {
+    record.hidden = o === null;
+    if (!o) return;
+    recordBadge.hidden = !o.isNewBest;
+    const best = `Best ${o.best.score} pts \u00b7 ${formatElapsed(o.best.bestElapsedMs)}`;
+    const prev = o.previous ? ` (was ${o.previous.score} pts \u00b7 ${formatElapsed(o.previous.bestElapsedMs)})` : " (first clear)";
+    const note = o.persisted ? "" : " \u00b7 this session only";
+    recordText.textContent = `${o.isNewBest ? `${best}${prev}` : best}${note}`;
   }
 
-  return { canvas, stage: canvasWrap, update, setMuted, resetRun };
+  function resetRun(): void {
+    runNodes.clear();
+    setRecord(null);
+  }
+
+  return { canvas, stage: canvasWrap, update, setMuted, setRecord, resetRun };
 }

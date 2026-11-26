@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="./assets/brand-spirit.png" />
     <title>Kiroween Flow Defense -- Skeleton Crew Dual-Genre Portal</title>
+    <meta name="description" content="One zero-DOM TypeScript simulation kernel and one Kiro Power drive two different browser games: a Gothic grid tower defense and a 2D cyber action platformer. No login, instant play." />
+    <meta property="og:title" content="Kiroween Flow Defense -- 1 Kernel, 2 Genres" />
+    <meta property="og:description" content="Crypt Warden (grid tower defense) and DDoS Bastion (2D side-scrolling action platformer) share one deterministic @kiroween/flow-defense-core kernel and zero UI files. Play instantly in the browser." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./og-portal.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Kiroween Flow Defense -- 1 Kernel, 2 Genres" />
+    <meta name="twitter:image" content="./og-portal.png" />
     <link rel="stylesheet" href="./portal.css" />
   </head>
   <body>
@@ -36,7 +44,7 @@
           <span class="arch-arrow" aria-hidden="true">-&gt;</span>
           <div class="arch-node">
             <strong>2 Decoupled Genres (0 Shared UI)</strong>
-            <span>54 bespoke art assets (27 per world, incl. 16 Lv.2/Lv.3 evolved sprites + burst VFX) + 41 audio files (39 CC0 SFX + 2 Gemini BGM loops; see docs/AUDIO_CREDITS.md) + Live Blueprint Lab + Boss Demos</span>
+            <span>Grid tower defense + 2D action platformer, each with its own DESIGN.md, blueprint.json, art, audio, Live Blueprint Lab, and Boss Demo deep link</span>
           </div>
         </div>
       </div>
@@ -62,14 +70,13 @@
             Guard the midnight cemetery ward against Crypt Crawlers, Mist Wraiths, Bone Juggernauts, and the Necromancer Lich. Balance <code>Soul</code> reserves across four enchanted sanctum towers and exploit radiant/frost/silver/fire weaknesses.
           </p>
           <ul class="feature-list">
-            <li>27 bespoke art assets: 11 spooky-cute transparent PNGs + 8 Lv.2/Lv.3 evolved tower sprites with upgrade burst VFX (amber prestige ring, radiant pillar, shockwaves, <code>LV.2 ↑</code> / <code>LV.3 MAX!</code>) + 3 scenery textures/props (<code>tile-ground</code>, <code>tile-path</code>, <code>prop-spawn-gate</code>) + a 14:9 hand-painted scenic backdrop (<code>bg-cemetery-scene</code>) + 4 clearable off-path 2.5D props (<code>scenery-*</code>) + spectral mist Canvas renderer</li>
-            <li>Offscreen-cached scenery layer with carved stone curbs &amp; twilight fireflies</li>
-            <li>Next-Wave Intel strip showing enemy sprites, counts, Weak/Res tags</li>
-            <li>Hit-flash, WEAK!/RESIST combat callouts &amp; Live Blueprint JSON hot-reload</li>
-            <li>21 audio files (20 CC0 1.0 Foley SFX + 1 bespoke Gemini (Lyria) BGM loop <code>bgm-cemetery.mp3</code>, non-CC0, drop-in replaceable) on a sample-first WebAudio engine with round-robin variants, pitch/pan jitter &amp; procedural synth fallback</li>
+            <li>Place four sanctum towers on a 14x9 graveyard with two undead routes, then evolve each one from <code>Lv.1</code> to <code>Lv.3</code> as waves get tougher.</li>
+            <li>Read each wave's Weak/Res intel and counter Crypt Crawlers, Mist Wraiths, and Bone Juggernauts with the right radiant, frost, silver, or fire damage.</li>
+            <li>Survive Wave 5: the Necromancer Lich splits into Crypt Crawlers when it falls, and a clean clear can set a new local best.</li>
           </ul>
           <div class="card-actions">
             <a class="cta cta-crypt" href="./crypt-warden/">Play Crypt Warden -&gt;</a>
+            <a class="cta-boss cta-boss-crypt" href="./crypt-warden/?demo=boss">⚡ Jump to Boss Demo</a>
             <a class="cta-sub" href="./crypt-warden/" target="_blank" rel="noopener">Open in New Tab</a>
           </div>
         </article>
@@ -92,17 +99,92 @@
             Run, double-jump, and head-stomp across the 3:00 AM Cloud NOC server corridor! Wield four cloud services (<code>CDN</code> Dash Shield, <code>LIM</code> Slow Nova, <code>WAF</code> Pierce Beam, <code>POOL</code> Homing Volley) as active, upgradable <code>Lv.1-&gt;Lv.3</code> hero skills to defeat the <code>SYN Flood Tsunami</code> Boss and reach the Origin Core Goal.
           </p>
           <ul class="feature-list">
-            <li>27 bespoke art assets: 11 cyber-cute Kiro NOC PNGs + 8 Lv.2/Lv.3 evolved skill/service sprites with upgrade burst VFX (cyan-gold telemetry ring, radiant pillar, shockwaves, <code>TIER 2 ↑</code> / <code>TIER 3 MAX</code>) + 3 platform/portal textures (<code>tile-rack-floor</code>, <code>prop-ingress-port</code>, <code>prop-junction-hub</code>) + parallax NOC floorscape backdrop (<code>bg-noc-scene</code>) + 4 corridor 2.5D props (<code>scenery-*</code>)</li>
-            <li>Deterministic 16ms-substep platformer physics across a 3-zone <code>3600x640</code> corridor (16 platforms, 13 pickups): coyote time, jump buffer, double-jump, Mario-style enemy head-stomp bounce, and invulnerability knockback</li>
-            <li>4 active hero skills (<code>[1]</code>-<code>[4]</code>) + live Lv.1-&gt;Lv.3 upgrades (<code>Shift+1</code>-<code>4</code>) + 1-click Boss Arena Demo &amp; Live Blueprint JSON Lab</li>
-            <li>3 AM SRE Postmortem card (INC-ID, Incident Duration, MVP skill) + Copy .md</li>
-            <li>20 audio files (19 CC0 1.0 Foley SFX + 1 bespoke Gemini (Lyria) BGM loop <code>bgm-noc.mp3</code>, non-CC0, drop-in replaceable) on a sample-first WebAudio engine with round-robin variants, pitch/pan jitter &amp; procedural synth fallback</li>
+            <li>Run, double-jump, and head-stomp through a 3-zone server corridor; one stomp pops a Bot Scraper, and a held jump carries you higher than a tap.</li>
+            <li>Fire four cloud skills on <code>[1]</code>-<code>[4]</code> and upgrade them mid-run with <code>Shift+1</code>-<code>4</code>; hits land with damage numbers, a short hit-stop, and screen shake.</li>
+            <li>Beat the 1150 HP <code>SYN Flood Tsunami</code> as it surges into a three-bolt Phase 2, reach the Origin Core, and chase your best score and clear time.</li>
           </ul>
           <div class="card-actions">
             <a class="cta cta-bastion" href="./ddos-bastion/">Play NOC-03 Platformer -&gt;</a>
+            <a class="cta-boss cta-boss-bastion" href="./ddos-bastion/?demo=boss">⚡ Jump to Boss Demo</a>
             <a class="cta-sub" href="./ddos-bastion/" target="_blank" rel="noopener">Open in New Tab</a>
           </div>
         </article>
+      </section>
+
+      <section class="reuse" aria-labelledby="reuse-heading">
+        <div class="reuse-head">
+          <span class="world-kicker">SKELETON CREW // ONE KERNEL, TWO GENRES</span>
+          <h2 id="reuse-heading">Same skeleton, different games</h2>
+          <p>Both apps import only from <code>@kiroween/flow-defense-core</code>. The UI dispatches commands and advances time; the kernel owns physics, pathing, damage, cooldowns, and budget.</p>
+        </div>
+        <div class="reuse-grid">
+          <article class="reuse-col reuse-crypt">
+            <h3>Crypt Warden <small>mode="grid-flow"</small></h3>
+            <h4>Kernel calls (apps/crypt-warden/src/game.ts)</h4>
+<pre class="code"><code>let sim = createSimulation(blueprint);
+sim = applyCommand(sim, {
+  type: "PLACE_NODE", blueprintId: "lantern", x: 3, y: 4
+}).state;
+sim = applyCommand(sim, { type: "START_WAVE" }).state;
+const step = stepSimulation(sim, dtMs);</code></pre>
+            <h4>Blueprint key fields</h4>
+            <dl class="field-table">
+              <dt>map</dt><dd>14x9 grid, 2 routes</dd>
+              <dt>nodeTypes</dt><dd>4 towers (60-115 Soul)</dd>
+              <dt>threatTypes</dt><dd>4, Lich <code>spawnOnDeath</code> x2</dd>
+              <dt>waves</dt><dd>5</dd>
+              <dt>resources</dt><dd>240 Soul / 20 Crypt Ward</dd>
+            </dl>
+            <h4><code>analyze_wave_balance</code> -- Wave 5</h4>
+<pre class="code json"><code>{
+  "waveNumber": 5,
+  "title": "Lich Sovereign",
+  "threatCount": 16,
+  "totalHp": 2218,
+  "maxBreachDamage": 58,
+  "budgetEnteringWave": 1225,
+  "pressureRatio": 0.24
+}</code></pre>
+          </article>
+          <article class="reuse-col reuse-bastion">
+            <h3>DDoS Bastion <small>mode="side-scroll-2d"</small></h3>
+            <h4>Kernel calls (apps/ddos-bastion/src/game.ts)</h4>
+<pre class="code"><code>let sim = createActionSimulation(blueprint);
+sim = applyActionCommand(sim, { type: "START_RUN" }).state;
+sim = applyActionCommand(sim, {
+  type: "CAST_SKILL", skillId: "elastic_pool"
+}).state;
+const step = stepActionSimulation(sim, dtMs);</code></pre>
+            <h4>Blueprint key fields</h4>
+            <dl class="field-table">
+              <dt>physics</dt><dd>3600x640, 2 jumps, stomp 46</dd>
+              <dt>platforms</dt><dd>16</dd>
+              <dt>skills</dt><dd>4, Lv.1-&gt;Lv.3</dd>
+              <dt>enemies</dt><dd>9 spawns, 1 boss (1150 HP)</dd>
+              <dt>resources</dt><dd>120 Compute / 100 SLA %</dd>
+            </dl>
+            <h4>Action balance -- stage summary</h4>
+<pre class="code json"><code>{
+  "enemyCount": 9,
+  "bossCount": 1,
+  "totalEnemyHp": 1762,
+  "totalBossHp": 1150,
+  "reachablePickupBudget": 415,
+  "totalAvailableBudget": 947,
+  "upgradeBudgetRatio": 0.997
+}</code></pre>
+          </article>
+        </div>
+        <div class="kiro-chain" aria-label="Kiro engineering chain in this repository">
+          <div class="chain-step"><strong>.kiro/steering/</strong><span>product.md, tech.md, structure.md, crypt-warden.md, ddos-bastion.md</span></div>
+          <span class="arch-arrow" aria-hidden="true">-&gt;</span>
+          <div class="chain-step"><strong>.kiro/specs/</strong><span>flow-defense-apps-completion/, ddos-bastion-platformer/ (requirements, design, tasks)</span></div>
+          <span class="arch-arrow" aria-hidden="true">-&gt;</span>
+          <div class="chain-step"><strong>.kiro/hooks/</strong><span>test-core-on-save.json, validate-blueprint-on-save.json</span></div>
+          <span class="arch-arrow" aria-hidden="true">-&gt;</span>
+          <div class="chain-step"><strong>power/</strong><span>validate_world_blueprint, analyze_wave_balance, inspect_app_contract</span></div>
+        </div>
+        <p class="reuse-note">Paths are relative to the repository root.</p>
       </section>
 
       <section class="summon-box" aria-labelledby="summon-heading">
@@ -119,6 +201,7 @@
 
     <footer class="footer container">
       <span>Built with <strong>Kiro</strong> (@kiro-cli/steering, Hooks, Native Specs, Custom MCP Power)</span>
+      <span class="asset-stats">Assets: 54 bespoke art files (27 per world, incl. 16 Lv.2/Lv.3 evolved sprites) · 41 audio files (39 CC0 1.0 Foley SFX + 2 Gemini Lyria BGM loops, listed in docs/AUDIO_CREDITS.md) · Crypt Warden 21 audio / DDoS Bastion 20 audio</span>
       <span>MIT License -- Open the <strong>Blueprint</strong> button inside either game to inspect &amp; hot-reload its live JSON contract</span>
     </footer>
 

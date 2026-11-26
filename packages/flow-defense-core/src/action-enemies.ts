@@ -1,10 +1,10 @@
+import { stepBossAttack, stepTurretAttack } from "./action-enemy-attacks.js";
 import { PLAYER_HEIGHT, rectsOverlap } from "./action-physics.js";
 import type {
   ActionEnemyBlueprint,
   ActionEvent,
   ActionState,
   ActiveActionEnemy,
-  ActiveProjectile,
   EnemySpawnSpec,
   PlatformRect
 } from "./action-types.js";
@@ -35,44 +35,10 @@ export function buildEnemy(
     slowFactor: 1,
     slowRemainingMs: 0,
     attackCooldownMs: 600,
+    windupRemainingMs: 0,
     hitFlashMs: 0,
     engaged: false
   };
-}
-
-export function spawnActionProjectile(
-  next: ActionState,
-  proj: Omit<ActiveProjectile, "id">
-): void {
-  const id = `proj-${next.nextEntitySeq}`;
-  next.nextEntitySeq += 1;
-  next.projectiles.push({ id, ...proj });
-}
-
-function spawnEnemyBolt(
-  next: ActionState,
-  enemy: ActiveActionEnemy,
-  bp: ActionEnemyBlueprint,
-  dx: number,
-  dy: number
-): void {
-  const dist = Math.hypot(dx, dy) || 1;
-  const boltSpeed = enemy.behavior === "boss" ? 340 : 280;
-  spawnActionProjectile(next, {
-    owner: "enemy",
-    kind: "enemy_bolt",
-    x: enemy.x + enemy.width / 2 - 7,
-    y: enemy.y + enemy.height * 0.4,
-    vx: (dx / dist) * boltSpeed,
-    vy: (dy / dist) * boltSpeed,
-    width: 14,
-    height: 14,
-    damage: Math.max(1, Math.round(bp.contactDamage * 0.85)),
-    damageTag: "hazard",
-    remainingMs: 2200,
-    piercing: false,
-    hitEnemyIds: []
-  });
 }
 
 export function stepEnemies(
@@ -119,19 +85,9 @@ export function stepEnemies(
         enemy.vx = enemy.facing * speed * 0.65;
       }
     } else if (enemy.behavior === "turret") {
-      enemy.vx = 0;
-      enemy.facing = dx >= 0 ? 1 : -1;
-      if (distX <= 420 && Math.abs(dy) <= 200 && enemy.attackCooldownMs === 0) {
-        enemy.attackCooldownMs = 1900;
-        spawnEnemyBolt(next, enemy, bp, dx, dy);
-      }
+      stepTurretAttack(next, enemy, bp, dx, dy, subDt);
     } else {
-      enemy.facing = dx >= 0 ? 1 : -1;
-      enemy.vx = enemy.engaged && distX > 48 ? enemy.facing * speed : 0;
-      if (enemy.engaged && enemy.attackCooldownMs === 0) {
-        enemy.attackCooldownMs = 1500;
-        spawnEnemyBolt(next, enemy, bp, dx, dy);
-      }
+      stepBossAttack(next, enemy, bp, dx, dy, speed);
     }
 
     enemy.x += enemy.vx * dtSec;
@@ -223,6 +179,9 @@ export function applyJumpToBoss(state: ActionState): ActionState {
   next.player.coyoteRemainingMs = blueprint.physics.coyoteMs;
   next.player.jumpsUsed = 0;
   next.player.invulnRemainingMs = 0;
+  next.player.knockbackRemainingMs = 0;
+  next.player.lastSafeX = next.player.x;
+  next.player.lastSafeY = next.player.y;
 
   const skillBpMap = new Map(blueprint.skills.map((s) => [s.id, s]));
   next.skills.forEach((slot, idx) => {

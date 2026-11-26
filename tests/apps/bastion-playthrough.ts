@@ -24,6 +24,9 @@ export interface PlaythroughResult {
 /** Upgrade priority: boss-weak Elastic Pool first, then WAF, Edge CDN, Limiter. */
 const UPGRADE_ORDER = ["elastic_pool", "waf_engine", "edge_cdn", "rate_limiter"];
 
+/** Leftmost X the controller retreats to during the boss fight (stays inside Zone 03). */
+const ZONE3_RETREAT_FLOOR_X = 2540;
+
 function zoneOf(x: number, worldWidth: number): number {
   const r = x / worldWidth;
   return r < 0.34 ? 1 : r < 0.68 ? 2 : 3;
@@ -51,8 +54,29 @@ export function playBastionLevel(bp: ActionWorldBlueprint): PlaythroughResult {
   };
 
   const { platforms, physics } = bp;
-  const groundUnder = (x: number, feetY: number): boolean =>
-    platforms.some((pl) => x >= pl.x && x <= pl.x + pl.width && pl.y >= feetY - 2);
+  /** Highest platform top at or below `feetY` that covers world X `x`. */
+  const groundTop = (x: number, feetY: number): number | undefined => {
+    let top: number | undefined;
+    for (const pl of platforms) {
+      if (x >= pl.x && x <= pl.x + pl.width && pl.y >= feetY - 2 && (top === undefined || pl.y < top)) top = pl.y;
+    }
+    return top;
+  };
+  const groundUnder = (x: number, feetY: number): boolean => groundTop(x, feetY) !== undefined;
+  /** True when every 8px step of a hitbox sliding from `x0` to `x1` keeps a platform top at `feetY` under it. */
+  const footingAlong = (x0: number, x1: number, width: number, feetY: number): boolean => {
+    for (let x = x0; x <= x1 + 1e-6; x += 8) {
+      if (!platforms.some((pl) => Math.abs(pl.y - feetY) <= 2 && pl.x < x + width && pl.x + pl.width > x)) return false;
+    }
+    return true;
+  };
+  /** Walking off at full speed must land the whole hitbox on one platform, not clip the far wall of a gap. */
+  const walkOffLandsSafely = (px: number, width: number, probeX: number, feetY: number): boolean => {
+    const top = groundTop(probeX, feetY);
+    if (top === undefined) return false;
+    const leftX = px + physics.moveSpeed * Math.sqrt((2 * Math.max(0, top - feetY)) / physics.gravity);
+    return platforms.some((pl) => pl.y === top && pl.x <= leftX && pl.x + pl.width >= leftX + width);
+  };
 
   let lastInput: ActionInput = { left: false, right: false, jumpPressed: false, jumpHeld: false };
   send({ type: "START_RUN" });
@@ -87,7 +111,10 @@ export function playBastionLevel(bp: ActionWorldBlueprint): PlaythroughResult {
     const boltIncoming = state.projectiles.some(
       (pr) => pr.owner === "enemy" && Math.hypot(pr.x + pr.width / 2 - cx, pr.y + pr.height / 2 - cy) < 150
     );
-    if (((ahead && ahead.dx < 150) || boltIncoming) && p.shieldRemainingMs <= 0 && ready("edge_cdn")) {
+    // The shield also dashes ~180px along `facing`; never cast it when that dash would leave the ground.
+    const dashEndX = p.x + p.facing * physics.moveSpeed * 2.2 * 0.26;
+    const dashSafe = p.grounded && footingAlong(Math.min(p.x, dashEndX), Math.max(p.x, dashEndX), p.width, p.y + p.height);
+    if (((ahead && ahead.dx < 150) || boltIncoming) && dashSafe && p.shieldRemainingMs <= 0 && ready("edge_cdn")) {
       send({ type: "CAST_SKILL", skillId: "edge_cdn" });
     }
     if (near(600) && ready("elastic_pool")) send({ type: "CAST_SKILL", skillId: "elastic_pool" });
@@ -103,8 +130,10 @@ export function playBastionLevel(bp: ActionWorldBlueprint): PlaythroughResult {
     let left = false;
     if (boss && boss.engaged) {
       const gap = boss.x - (p.x + p.width);
-      right = gap > 260;
-      left = gap < 160 && p.x > 2500;
+      // Step fully onto the arena floor so boss-bolt knockback never shoves the hero back over the Zone 02 pit.
+      right = gap > 260 || p.x < ZONE3_RETREAT_FLOOR_X;
+      // Never back out of the Zone 03 arena while kiting the boss.
+      left = gap < 160 && p.x > ZONE3_RETREAT_FLOOR_X;
     } else if (ahead && ahead.dx < 70 && !ready("edge_cdn") && p.grounded) {
       right = false;
     }
@@ -112,9 +141,16 @@ export function playBastionLevel(bp: ActionWorldBlueprint): PlaythroughResult {
     // Jumping: leap pits from the edge, stomp/hop over close ground threats, double-jump at apex over pits.
     const feet = p.y + p.height;
     const probeX = p.x + p.width + 26;
-    const pitAhead = right && p.grounded && !groundUnder(probeX, feet);
+    const pitAhead = right && p.grounded && !walkOffLandsSafely(p.x, p.width, probeX, feet);
     const hopThreat = right && p.grounded && ahead !== undefined && ahead.dx < 90 && ahead.dx > 20 && !ready("edge_cdn");
-    let jumpPressed = pitAhead || hopThreat;
+    // Hop over aimed boss bolts once the Edge CDN shield is unavailable.
+    const boltClose = state.projectiles.some((pr) => {
+      if (pr.owner !== "enemy") return false;
+      const dx = pr.x + pr.width / 2 - cx;
+      return Math.sign(pr.vx) === -Math.sign(dx) && Math.abs(dx) < 120 && Math.abs(pr.y + pr.height / 2 - cy) < 40;
+    });
+    const dodgeBolt = boss?.engaged === true && boltClose && p.grounded && p.shieldRemainingMs <= 0;
+    let jumpPressed = pitAhead || hopThreat || dodgeBolt;
     if (!p.grounded && p.jumpsUsed === 1 && p.vy > -40 && !groundUnder(p.x + p.width / 2 + 60, feet)) {
       jumpPressed = true;
     }

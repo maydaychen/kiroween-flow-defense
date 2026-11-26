@@ -232,6 +232,22 @@ a:focus-visible, button:focus-visible {
 }
 .cta-crypt { background: var(--crypt); }
 .cta-bastion { background: var(--bastion); }
+.cta-boss {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-decoration: none;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid;
+}
+.cta-boss-crypt { color: #fcd34d; border-color: rgba(245, 158, 11, 0.6); background: rgba(245, 158, 11, 0.12); }
+.cta-boss-crypt:hover { background: rgba(245, 158, 11, 0.22); }
+.cta-boss-bastion { color: #f9a8d4; border-color: rgba(236, 72, 153, 0.6); background: rgba(236, 72, 153, 0.12); }
+.cta-boss-bastion:hover { background: rgba(236, 72, 153, 0.22); }
+
 .cta-sub {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 12px;
@@ -242,6 +258,97 @@ a:focus-visible, button:focus-visible {
   border: 1px solid var(--border);
 }
 .cta-sub:hover { color: var(--text); border-color: #475569; }
+
+/* ---------- skeleton crew reuse comparison ---------- */
+
+.reuse {
+  padding: 18px;
+  margin-bottom: 20px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.reuse-head h2 { margin: 2px 0 4px; font-size: 20px; }
+.reuse-head p { margin: 0; font-size: 13px; color: var(--muted); max-width: 80ch; }
+.reuse-head .world-kicker { color: #c4b5fd; }
+
+.reuse-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+.reuse-col {
+  min-width: 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--elevated);
+  border: 1px solid var(--border);
+}
+.reuse-crypt { border-top: 3px solid var(--crypt); }
+.reuse-bastion { border-top: 3px solid var(--bastion); }
+.reuse-col h3 { margin: 0 0 8px; font-size: 16px; }
+.reuse-col h3 small {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-left: 6px;
+}
+.reuse-col h4 {
+  margin: 12px 0 6px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.reuse-crypt h4 code { color: var(--crypt); }
+.reuse-bastion h4 code { color: var(--bastion); }
+
+.code {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #060910;
+  border: 1px solid var(--border);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #cbd5e1;
+  overflow-x: auto;
+}
+.code code { background: none; padding: 0; font-size: inherit; color: inherit; }
+.code.json { color: #a5f3fc; }
+.reuse-crypt .code.json { color: #fde68a; }
+
+.field-table {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.field-table dt { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: #f8fafc; }
+.field-table dd { margin: 0; color: var(--muted); }
+
+.kiro-chain {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.chain-step {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid rgba(139, 92, 246, 0.4);
+}
+.chain-step strong { display: block; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: #ddd6fe; }
+.chain-step span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.reuse-note { margin: 8px 0 0; font-size: 11.5px; color: var(--muted); }
 
 /* ---------- summon box ---------- */
 
@@ -299,8 +406,12 @@ a:focus-visible, button:focus-visible {
   color: var(--muted);
 }
 
+.asset-stats { flex-basis: 100%; order: -1; }
+
 @media (max-width: 960px) {
   .arch-strip { grid-template-columns: 1fr; }
+  .reuse-grid { grid-template-columns: 1fr; }
+  .kiro-chain { grid-template-columns: 1fr; }
   .arch-arrow { display: none; }
   .worlds { grid-template-columns: 1fr; }
   .title-cluster { flex-wrap: wrap; }

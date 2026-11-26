@@ -6,7 +6,6 @@ import {
   cellCenter,
   computeLayout,
   effectiveDpr,
-  isFreeCell,
   routeEnds,
   type GameView,
   type Layout
@@ -16,7 +15,10 @@ import { drawNodeFoundations, drawOffPathScenery } from "./scenery-props";
 import { drawBlocked, drawCore, drawNode, drawShockRing, drawThreat, type Recoil } from "./sprites";
 import { COLORS, FONTS, rgba, towerColor } from "./theme";
 import { UPGRADE_FX_MS, drawUpgradeBurst, type UpgradeBurst } from "./upgrade-fx";
-import { cellKey, type SimulationEvent } from "@kiroween/flow-defense-core";
+import { cellKey, getNodeRange, type SimulationEvent } from "@kiroween/flow-defense-core";
+import { bossStatus, drawBossBar } from "./boss-bar";
+import { createCombatFx, projectileKind, type CombatFx } from "./combat-fx";
+import { createHeatCache, drawBuildHeat, drawPlacementPreview } from "./placement-heat";
 
 export interface Renderer {
   readonly layout: Layout;
@@ -37,6 +39,10 @@ interface Callout {
   text: string;
   kind: "weak" | "resist";
   bornMs: number;
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 }
 
 function hashId(id: string): number {
@@ -82,7 +88,7 @@ function drawLanternLight(f: Frame): void {
     const bp = view.sim.blueprint.nodeTypes.find((n) => n.id === node.blueprintId);
     if (!bp) continue;
     const c = cellCenter(l, node.x, node.y);
-    const r = bp.range * l.cellSize;
+    const r = getNodeRange(bp, node.level) * l.cellSize;
     const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
     g.addColorStop(0, rgba(towerColor(bp.id), 0.14));
     g.addColorStop(1, rgba(towerColor(bp.id), 0));
@@ -90,23 +96,6 @@ function drawLanternLight(f: Frame): void {
     ctx.fillRect(c.x - r, c.y - r, r * 2, r * 2);
   }
   ctx.restore();
-}
-
-function drawBuildHighlights(f: Frame): void {
-  const { ctx, l, view } = f;
-  if (!view.buildId) return;
-  const { width, height } = view.sim.blueprint.map;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      if (!isFreeCell(view.sim, { x, y })) continue;
-      const px = l.offsetX + x * l.cellSize;
-      const py = l.offsetY + y * l.cellSize;
-      ctx.fillStyle = rgba(COLORS.accentSpectral, 0.12);
-      ctx.fillRect(px + 1, py + 1, l.cellSize - 2, l.cellSize - 2);
-      ctx.strokeStyle = rgba(COLORS.accentSpectral, 0.4);
-      ctx.strokeRect(px + 1.5, py + 1.5, l.cellSize - 3, l.cellSize - 3);
-    }
-  }
 }
 
 interface RecoilWindow {
@@ -135,14 +124,14 @@ function drawWards(f: Frame, recoilByEnd: ReadonlyMap<string, RecoilWindow>, red
   }
 }
 
-function drawNodes(f: Frame, upgradeBursts: readonly UpgradeBurst[], reducedMotion: boolean): void {
+function drawNodes(f: Frame, upgradeBursts: readonly UpgradeBurst[], reducedMotion: boolean, fx: CombatFx): void {
   const { ctx, l, view, t } = f;
   const { nodeTypes } = view.sim.blueprint;
   for (const node of view.sim.nodes) {
     const c = cellCenter(l, node.x, node.y);
     if (node.id === view.selectedNodeId) {
       const bp = nodeTypes.find((n) => n.id === node.blueprintId);
-      if (bp) dashedCircle(f, c.x, c.y, bp.range * l.cellSize, rgba(towerColor(bp.id), 0.9));
+      if (bp) dashedCircle(f, c.x, c.y, getNodeRange(bp, node.level) * l.cellSize, rgba(towerColor(bp.id), 0.9));
       ctx.strokeStyle = COLORS.accentLantern;
       ctx.lineWidth = 2;
       ctx.strokeRect(c.x - l.cellSize / 2 + 1, c.y - l.cellSize / 2 + 1, l.cellSize - 2, l.cellSize - 2);
@@ -150,8 +139,30 @@ function drawNodes(f: Frame, upgradeBursts: readonly UpgradeBurst[], reducedMoti
     const burst = upgradeBursts.find((b) => b.nodeId === node.id);
     const progress = burst ? (t - burst.bornMs) / UPGRADE_FX_MS : undefined;
     const maxLevel = nodeTypes.find((n) => n.id === node.blueprintId)?.maxLevel ?? 3;
+    const kick = fx.recoil(node.id, t);
+    ctx.save();
+    if (kick && !reducedMotion) {
+      ctx.translate(c.x, c.y);
+      ctx.scale(kick.scale, kick.scale);
+      ctx.translate(-c.x, -c.y);
+    }
     drawNode(ctx, node.blueprintId, c.x, c.y, l.cellSize, node.level, t, progress, reducedMotion, maxLevel);
+    ctx.restore();
+    if (kick) drawMuzzleGlow(ctx, c.x, c.y - l.cellSize * 0.18, l.cellSize, towerColor(node.blueprintId), kick.glow);
   }
+}
+
+/** Brief muzzle flare above a tower that just fired. */
+function drawMuzzleGlow(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, color: string, k: number): void {
+  const r = size * 0.32;
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgba(color, 0.75 * k));
+  g.addColorStop(1, rgba(color, 0));
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.restore();
 }
 
 /** Foreground upgrade bursts: beam, shockwaves, particles and label above the evolved unit. */
@@ -163,32 +174,6 @@ function drawUpgradeBursts(f: Frame, upgradeBursts: readonly UpgradeBurst[], red
     const c = cellCenter(l, b.x, b.y);
     drawUpgradeBurst(ctx, c.x, c.y, l.cellSize, b.level, towerColor(b.blueprintId), progress, reducedMotion, b.maxLevel ?? 3, w, h);
   }
-}
-
-function drawPreview(f: Frame): void {
-  const { ctx, l, view, t } = f;
-  const cell = view.hover;
-  if (!cell) return;
-  const c = cellCenter(l, cell.x, cell.y);
-  const x = l.offsetX + cell.x * l.cellSize;
-  const y = l.offsetY + cell.y * l.cellSize;
-  if (!view.buildId) {
-    ctx.strokeStyle = rgba(COLORS.textParchment, 0.35);
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, y + 0.5, l.cellSize - 1, l.cellSize - 1);
-    return;
-  }
-  const bp = view.sim.blueprint.nodeTypes.find((n) => n.id === view.buildId);
-  if (!bp) return;
-  const ok = isFreeCell(view.sim, cell);
-  const tint = ok ? COLORS.accentSpectral : COLORS.dangerBlood;
-  ctx.fillStyle = rgba(tint, 0.25);
-  ctx.fillRect(x, y, l.cellSize, l.cellSize);
-  ctx.save();
-  ctx.globalAlpha = 0.55;
-  drawNode(ctx, bp.id, c.x, c.y, l.cellSize, 0, t);
-  ctx.restore();
-  dashedCircle(f, c.x, c.y, bp.range * l.cellSize, rgba(tint, 0.9));
 }
 
 function drawBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, frac: number, color: string): void {
@@ -228,12 +213,14 @@ function drawThreats(f: Frame, hitFlashUntil: ReadonlyMap<string, number>): void
   }
 }
 
-function drawEffects(f: Frame): void {
+/** Instant beams and splash rings. Projectile towers draw through combat-fx unless motion is reduced. */
+function drawEffects(f: Frame, reducedMotion: boolean): void {
   const { ctx, l, view } = f;
   const now = view.effectsClockMs;
+  const flies = (id: string): boolean => !reducedMotion && projectileKind(id) !== null;
   for (const b of view.effects.beams) {
     const age = (now - b.bornMs) / BEAM_MS;
-    if (age < 0 || age >= 1) continue;
+    if (age < 0 || age >= 1 || flies(b.blueprintId)) continue;
     const color = towerColor(b.blueprintId);
     ctx.strokeStyle = rgba(color, 0.35 * (1 - age));
     ctx.lineWidth = l.cellSize * 0.16;
@@ -247,7 +234,7 @@ function drawEffects(f: Frame): void {
   }
   for (const r of view.effects.rings) {
     const age = (now - r.bornMs) / RING_MS;
-    if (age < 0 || age >= 1) continue;
+    if (age < 0 || age >= 1 || flies(r.blueprintId)) continue;
     ctx.strokeStyle = rgba(towerColor(r.blueprintId), 0.9 * (1 - age));
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -303,8 +290,11 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
   const calloutCooldown = new Map<string, number>();
   const callouts: Callout[] = [];
   const upgradeBursts: UpgradeBurst[] = [];
+  const combatFx = createCombatFx();
+  const heatFor = createHeatCache();
 
   function observe(events: readonly SimulationEvent[], view: GameView, nowMs: number): void {
+    combatFx.observe(events, view, nowMs, prefersReducedMotion());
     for (const th of view.sim.threats) threatKindById.set(th.id, th.blueprintId);
     for (const ev of events) {
       if (ev.type === "threat_spawned" || ev.type === "threat_eliminated") {
@@ -367,6 +357,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     calloutCooldown.clear();
     callouts.length = 0;
     upgradeBursts.length = 0;
+    combatFx.reset();
   }
 
   function render(view: GameView, nowMs: number): void {
@@ -390,9 +381,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     ctx.imageSmoothingQuality = "high";
     ctx.fillStyle = COLORS.bgCanvas;
     ctx.fillRect(0, 0, w, h);
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    const reducedMotion = prefersReducedMotion();
     // Only the exit cores recoil, so `layout` stays clean for pointer hit-testing and hover preview.
     const f: Frame = { ctx, l: baseLayout, view, t: nowMs, w, h };
     drawCemeteryGround(ctx, baseLayout, map, w, h, nowMs);
@@ -400,16 +389,20 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     drawOffPathScenery(ctx, baseLayout, view, w, h);
     drawGraves(f);
     drawLanternLight(f);
-    drawBuildHighlights(f);
+    if (view.buildId) drawBuildHeat(ctx, baseLayout, view, heatFor(view.sim, view.buildId));
     drawWards(f, recoilByEnd, reducedMotion);
     drawNodeFoundations(ctx, baseLayout, view);
-    drawNodes(f, upgradeBursts, reducedMotion);
+    drawNodes(f, upgradeBursts, reducedMotion, combatFx);
     drawUpgradeBursts(f, upgradeBursts, reducedMotion);
-    drawPreview(f);
     drawThreats(f, hitFlashUntil);
     drawNightAtmosphere(ctx, baseLayout, map, nowMs, reducedMotion);
-    drawEffects(f);
+    drawEffects(f, reducedMotion);
+    combatFx.drawProjectiles(ctx, baseLayout, nowMs);
+    combatFx.drawSouls(ctx, baseLayout, nowMs);
     drawCallouts(f, callouts);
+    drawPlacementPreview(ctx, baseLayout, view, nowMs, w);
+    const boss = bossStatus(view.sim);
+    if (boss) drawBossBar(ctx, boss, w, nowMs);
   }
 
   return {

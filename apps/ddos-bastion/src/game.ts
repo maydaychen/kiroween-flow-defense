@@ -7,12 +7,17 @@ import {
   type ActionCommand,
   type ActionEvent,
   type ActionInput,
-  type ActionPlayerState,
   type ActionState,
   type ActionWorldBlueprint,
   type SkillBlueprint,
   type SkillSlotState
 } from "@kiroween/flow-defense-core";
+import { computeCamera, type CameraState } from "./camera";
+import { HIT_STOP_BOSS_GAP_MS, HIT_STOP_MS, hitPopup, hitStopCause } from "./combat-fx";
+import { isCooldownNudge, runbookMessage } from "./runbook";
+
+// Camera helpers moved to camera.ts; re-exported so existing imports from "./game" keep working.
+export * from "./camera";
 
 export const FEED_LIMIT = 50;
 export const TOAST_MS = 3000;
@@ -25,6 +30,7 @@ export const DASH_TRAIL_MS = 240;
 export const LEAK_FLASH_MS = 600;
 export const SLA_PULSE_MS = 1000;
 export const SLA_ALARM_RATIO = 0.3;
+export const POPUP_LIMIT = 28;
 
 export const VOCAB = {
   startRun: "LAUNCH RUN",
@@ -40,14 +46,6 @@ export const VOCAB = {
 
 export type Speed = "1x" | "2x" | "pause";
 export const SPEED_FACTOR: Record<Speed, number> = { "1x": 1, "2x": 2, pause: 0 };
-
-export interface CameraState {
-  x: number;
-  y: number;
-  viewWidth: number;
-  viewHeight: number;
-  scale: number;
-}
 
 export interface FeedLine {
   seq: number;
@@ -68,6 +66,8 @@ export interface Popup {
   text: string;
   color: "good" | "warn" | "bad";
   bornMs: number;
+  /** "sm" for plain damage numbers; labelled callouts use the default size. */
+  size?: "sm" | "md";
 }
 
 export interface ActionEffects {
@@ -93,6 +93,14 @@ export interface ActionGameView {
   effectsClockMs: number;
   animClockMs: number;
   lastZone: number;
+  /** Remaining hit-stop freeze; consumed before the next simulation step. */
+  hitStopRemainingMs: number;
+  /** Effects-clock time before which another boss-hit freeze is ignored. */
+  hitStopReadyAtMs: number;
+  /** True after `jumpToBoss()` until `retry()`. */
+  bossDemo: boolean;
+  /** Last cast attempted during cooldown; `seq` increases on every nudge. */
+  cooldownNudge: { skillId: string; seq: number } | null;
 }
 
 export interface SkillCardSummary {
@@ -118,19 +126,6 @@ export interface ActionGame {
   drainEvents(): ActionEvent[];
 }
 
-/* ------------------------------------------------------------------ */
-/* Pure viewport & camera helpers                                      */
-/* ------------------------------------------------------------------ */
-
-export function effectiveDpr(v: number): number {
-  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 1;
-}
-
-export function backingSize(cssPx: number, dpr: number): number {
-  const size = Math.round(cssPx * effectiveDpr(dpr));
-  return Number.isFinite(size) ? size : Math.round(cssPx);
-}
-
 export function frameDt(deltaMs: number, speed: Speed): number {
   const d = Number.isFinite(deltaMs) ? Math.min(Math.max(deltaMs, 0), MAX_FRAME_MS) : 0;
   return d * SPEED_FACTOR[speed];
@@ -142,73 +137,6 @@ export function zoneForX(x: number, worldWidth: number): { index: number; label:
   if (ratio < 0.34) return { index: 1, label: "ZONE 01 // INGRESS EDGE" };
   if (ratio < 0.68) return { index: 2, label: "ZONE 02 // MIDDLEWARE CATWALKS" };
   return { index: 3, label: "ZONE 03 // ORIGIN CORE ARENA" };
-}
-
-/** Computes responsive viewport scale and visible world dimensions for the 640px-tall platformer world. */
-export function computeViewportLayout(
-  canvasWidth: number,
-  canvasHeight: number,
-  worldHeight: number
-): { scale: number; viewWidth: number; viewHeight: number } {
-  if (!(canvasWidth > 0) || !(canvasHeight > 0) || !(worldHeight > 0)) {
-    return { scale: 1, viewWidth: 960, viewHeight: 640 };
-  }
-  const scale = canvasHeight / worldHeight;
-  const viewWidth = canvasWidth / scale;
-  return { scale, viewWidth, viewHeight: worldHeight };
-}
-
-export const CAMERA_DEADZONE_LEFT = 0.32;
-export const CAMERA_DEADZONE_RIGHT = 0.5;
-export const CAMERA_INITIAL_ANCHOR = 0.4;
-export const CAMERA_FOLLOW_RATE = 5.5;
-export const CAMERA_SETTLE_EPSILON = 0.1;
-
-/** Frame-rate-independent exponential smoothing factor for horizontal camera follow. */
-export function cameraAlpha(dtMs: number, rate = CAMERA_FOLLOW_RATE): number {
-  if (!Number.isFinite(dtMs) || dtMs <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
-  return 1 - Math.exp(-(Math.min(dtMs, MAX_FRAME_MS) / 1000) * rate);
-}
-
-/** Tracks the player horizontally with a focus deadzone and clamps the viewport inside world bounds. */
-export function computeCamera(
-  player: Pick<ActionPlayerState, "x" | "y" | "width" | "height" | "facing">,
-  worldWidth: number,
-  worldHeight: number,
-  viewWidth: number,
-  viewHeight: number,
-  prevX?: number,
-  smoothing = 1
-): CameraState {
-  const vw = Math.max(1, Math.min(worldWidth, viewWidth));
-  const vh = Math.max(1, Math.min(worldHeight, viewHeight));
-  const maxX = Math.max(0, worldWidth - vw);
-  const centerX = player.x + player.width / 2;
-  let nextX: number;
-  if (prevX === undefined || !Number.isFinite(prevX)) {
-    nextX = Math.max(0, Math.min(maxX, centerX - vw * CAMERA_INITIAL_ANCHOR));
-  } else {
-    const clampedPrevX = Math.max(0, Math.min(maxX, prevX));
-    const deadLeft = clampedPrevX + vw * CAMERA_DEADZONE_LEFT;
-    const deadRight = clampedPrevX + vw * CAMERA_DEADZONE_RIGHT;
-    const targetX =
-      centerX > deadRight
-        ? centerX - vw * CAMERA_DEADZONE_RIGHT
-        : centerX < deadLeft
-          ? centerX - vw * CAMERA_DEADZONE_LEFT
-          : clampedPrevX;
-    const clampedTargetX = Math.max(0, Math.min(maxX, targetX));
-    const diff = clampedTargetX - clampedPrevX;
-    const alpha = Number.isFinite(smoothing) ? Math.min(1, Math.max(0, smoothing)) : 1;
-    nextX =
-      Math.abs(diff) <= CAMERA_SETTLE_EPSILON
-        ? clampedTargetX
-        : Math.max(0, Math.min(maxX, clampedPrevX + diff * alpha));
-  }
-  const targetY = player.y + player.height / 2 - vh * 0.55;
-  const maxY = Math.max(0, worldHeight - vh);
-  const nextY = Math.max(0, Math.min(maxY, targetY));
-  return { x: nextX, y: nextY, viewWidth: vw, viewHeight: vh, scale: 1 };
 }
 
 function freshEffects(): ActionEffects {
@@ -244,7 +172,11 @@ function freshView(blueprint: ActionWorldBlueprint): ActionGameView {
     toast: null,
     effectsClockMs: 0,
     animClockMs: 0,
-    lastZone: 1
+    lastZone: 1,
+    hitStopRemainingMs: 0,
+    hitStopReadyAtMs: 0,
+    bossDemo: false,
+    cooldownNudge: null
   };
 }
 
@@ -257,6 +189,8 @@ export function createGame(blueprint: ActionWorldBlueprint): ActionGame {
 
   const skillName = (id: string): string => blueprint.skills.find((s) => s.id === id)?.name ?? id;
   const enemyName = (id: string): string => blueprint.enemyTypes.find((e) => e.id === id)?.name ?? id;
+  const bossTypeIds = new Set(blueprint.enemyTypes.filter((e) => e.behavior === "boss").map((e) => e.id));
+  let nudgeSeq = 0;
 
   function pushFeed(text: string, kind: FeedLine["kind"]): void {
     seq += 1;
@@ -306,15 +240,14 @@ export function createGame(blueprint: ActionWorldBlueprint): ActionGame {
           bornMs: now
         });
         break;
-      case "enemy_hit":
-        if (e.source === "stomp") {
-          view.effects.popups.push({ x: e.x, y: e.y - 26, text: `STOMP! -${e.damage}`, color: "good", bornMs: now });
-        } else if (e.effectiveness === "weak") {
-          view.effects.popups.push({ x: e.x, y: e.y - 26, text: `WEAK! -${e.damage}`, color: "good", bornMs: now });
-        } else if (e.effectiveness === "resist") {
-          view.effects.popups.push({ x: e.x, y: e.y - 26, text: `RESIST -${e.damage}`, color: "warn", bornMs: now });
-        }
+      case "enemy_hit": {
+        const pop = hitPopup(e);
+        // Stagger plain numbers slightly so volley hits on one target stay readable.
+        const jitter = pop.size === "sm" ? ((view.effects.popups.length % 3) - 1) * 10 : 0;
+        view.effects.popups.push({ x: e.x + jitter, y: e.y - 26, text: pop.text, color: pop.color, size: pop.size, bornMs: now });
+        if (view.effects.popups.length > POPUP_LIMIT) view.effects.popups.splice(0, view.effects.popups.length - POPUP_LIMIT);
         break;
+      }
       case "enemy_defeated":
         view.eliminated += 1;
         if (e.isBoss) view.bossDefeated = true;
@@ -362,20 +295,36 @@ export function createGame(blueprint: ActionWorldBlueprint): ActionGame {
     }
   }
 
+  /** Shared by dispatch() (instant Slow Nova / Dash Shield hits) and tick() so every boss hit can freeze a frame. */
+  function triggerHitStop(events: readonly ActionEvent[]): void {
+    const now = view.effectsClockMs;
+    const cause = hitStopCause(events, bossTypeIds);
+    if (cause === "stomp" || (cause === "boss" && now >= view.hitStopReadyAtMs)) {
+      view.hitStopRemainingMs = HIT_STOP_MS;
+      view.hitStopReadyAtMs = now + HIT_STOP_BOSS_GAP_MS;
+    }
+  }
+
   function dispatch(cmd: ActionCommand): boolean {
     // HALT freezes the field; casting would apply instant dash/nova damage to frozen enemies.
     if (cmd.type === "CAST_SKILL" && view.speed === "pause") return false;
     const r = applyActionCommand(view.sim, cmd);
     if (!r.accepted) {
-      const text = r.reason && r.reason.length > 0 ? r.reason : VOCAB.rejected;
-      if (cmd.type !== "SET_INPUT") {
-        pushFeed(text, "bad");
-        view.toast = { text, untilMs: view.effectsClockMs + TOAST_MS };
+      if (cmd.type === "SET_INPUT") return false;
+      if (cmd.type === "CAST_SKILL" && isCooldownNudge(cmd, r.code)) {
+        // Cooldown taps never spam Syslog or Toast; the HUD shakes the card and audio plays a short pulse.
+        nudgeSeq += 1;
+        view.cooldownNudge = { skillId: cmd.skillId, seq: nudgeSeq };
+        return false;
       }
+      const text = r.code ? runbookMessage(cmd, r.code, view.sim, blueprint) : VOCAB.rejected;
+      pushFeed(text, "bad");
+      view.toast = { text, untilMs: view.effectsClockMs + TOAST_MS };
       return false;
     }
     view.sim = r.state;
     ingest(r.events);
+    triggerHitStop(r.events);
     return true;
   }
 
@@ -392,10 +341,14 @@ export function createGame(blueprint: ActionWorldBlueprint): ActionGame {
     if (view.toast && now >= view.toast.untilMs) view.toast = null;
 
     if (view.sim.phase === "running" && view.speed !== "pause") {
-      const dt = frameDt(deltaMs, view.speed);
+      // Hit-stop only freezes time left over from an earlier impact; the rest of this frame still simulates.
+      const frozen = Math.min(view.hitStopRemainingMs, capped);
+      view.hitStopRemainingMs -= frozen;
+      const dt = frameDt(capped - frozen, view.speed);
       const r = stepActionSimulation(view.sim, dt);
       view.sim = r.state;
       ingest(r.events);
+      triggerHitStop(r.events);
       if (view.sim.player.dashRemainingMs > 0 && now - lastTrailMs >= 36) {
         lastTrailMs = now;
         fx.trails.push({
@@ -438,6 +391,7 @@ export function createGame(blueprint: ActionWorldBlueprint): ActionGame {
     },
     jumpToBoss(): void {
       dispatch({ type: "JUMP_TO_BOSS" });
+      view.bossDemo = true;
       view.lastZone = 3;
       view.effects.bossBannerUntilMs = view.effectsClockMs + 2600;
     },

@@ -228,6 +228,22 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
 }
 
 .banner.show { opacity: 1; }
+.banner.guide {
+  font-family: var(--font-telemetry);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-parchment);
+  border-color: var(--accent-lantern);
+}
+.banner.boss {
+  top: 64px;
+  font-size: 26px;
+  letter-spacing: 0.14em;
+  color: var(--danger-blood);
+  border-color: var(--danger-blood);
+  background: rgba(10, 13, 18, 0.86);
+}
 
 .toast {
   position: absolute;
@@ -349,6 +365,7 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
 .inspector .actions .upgrade:disabled { opacity: 0.5; cursor: not-allowed; }
 .inspector .actions .sell { background: var(--danger-blood); border-color: var(--danger-blood); color: var(--bg-canvas); }
 .inspector [hidden] { display: none; }
+.keys { margin: 6px 0 0; font-family: var(--font-telemetry); font-size: 11px; color: var(--text-ash); white-space: normal; }
 
 .chronicle { display: flex; flex-direction: column; flex: 1 1 0; min-height: 80px; }
 
@@ -408,6 +425,19 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
 .overlay dl { display: grid; grid-template-columns: auto auto; gap: 4px var(--space-lg); margin: 0 0 var(--space-md); text-align: left; }
 .overlay dt { color: var(--text-ash); }
 .overlay dd { margin: 0; text-align: right; }
+.overlay .record { margin: 0 0 var(--space-md); }
+.overlay .record[hidden], .overlay .record-badge[hidden] { display: none; }
+.overlay .record-badge {
+  display: inline-block;
+  padding: 2px var(--space-sm);
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--bg-canvas);
+  background: var(--accent-lantern);
+  border-radius: var(--radius-sm);
+}
+.overlay .record-text { margin: var(--space-xs) 0 0; font-family: var(--font-telemetry); font-variant-numeric: tabular-nums; font-size: 13px; color: var(--text-ash); }
 
 .overlay .replay {
   padding: 8px var(--space-md);

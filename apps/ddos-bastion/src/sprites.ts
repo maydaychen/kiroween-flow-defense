@@ -6,6 +6,7 @@ import {
   getNodeSprite,
   getThreatSprite
 } from "./sprite-assets";
+import { landSquash } from "./combat-fx";
 import { COLORS, FONTS, beamColor, protocolCode, rgba, threatColor } from "./theme";
 import { drawTierPrestigeBase, nodeTierScale, upgradePopTransform } from "./upgrade-fx";
 
@@ -51,14 +52,18 @@ function fillStroke(ctx: Ctx, fill: string, stroke: string, width = 1.5): void {
   ctx.stroke();
 }
 
-/** Draws the Kiro NOC spirit hero with run bob, jump stretch, facing flip, shield bubble, and damage blink. */
+/**
+ * Draws the Kiro NOC spirit hero with run bob, jump stretch, landing squash, facing flip,
+ * shield bubble, and damage blink. `landAgeMs` is the time since the last `player_landed` event.
+ */
 export function drawHero(
   ctx: Ctx,
   player: ActionPlayerState,
   cx: number,
   cy: number,
   tMs: number,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  landAgeMs = Number.POSITIVE_INFINITY
 ): void {
   const blink = player.invulnRemainingMs > 0 && Math.floor(player.invulnRemainingMs / 75) % 2 === 1;
   ctx.save();
@@ -75,6 +80,14 @@ export function drawHero(
 
   ctx.save();
   ctx.translate(0, bob);
+  if (player.grounded) {
+    // Squash around the feet so the landing compresses into the floor instead of floating.
+    const sq = landSquash(landAgeMs, reducedMotion);
+    const feet = player.height * 0.5;
+    ctx.translate(0, feet);
+    ctx.scale(sq.sx, sq.sy);
+    ctx.translate(0, -feet);
+  }
   ctx.scale(player.facing * stretchX, stretchY);
   const sprite = getBrandSprite();
   if (sprite) {

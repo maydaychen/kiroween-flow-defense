@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   applyActionCommand,
@@ -341,5 +343,185 @@ describe("createAudio without a browser AudioContext", () => {
     }).not.toThrow();
     expect(crypt.muted).toBe(true);
     expect(bastion.muted).toBe(true);
+  });
+});
+
+describe("Showcase Portal: Boss Demo deep links, Skeleton Crew reuse panel, and share card", () => {
+  const html = readFileSync(fileURLToPath(new URL("../../portal/index.html", import.meta.url)), "utf8");
+  const css = readFileSync(fileURLToPath(new URL("../../portal/portal.css", import.meta.url)), "utf8");
+  const buildScript = readFileSync(fileURLToPath(new URL("../../scripts/build-site.mjs", import.meta.url)), "utf8");
+
+  it("links both cards straight to ?demo=boss and swaps asset counts for player-facing highlights", () => {
+    expect(html).toContain('href="./crypt-warden/?demo=boss"');
+    expect(html).toContain('href="./ddos-bastion/?demo=boss"');
+    expect(html.match(/⚡ Jump to Boss Demo/g)).toHaveLength(2);
+    const lists = [...html.matchAll(/<ul class="feature-list">([\s\S]*?)<\/ul>/g)].map((m) => m[1] ?? "");
+    expect(lists).toHaveLength(2);
+    for (const list of lists) {
+      expect(list.match(/<li>/g)).toHaveLength(3);
+      expect(list).not.toMatch(/bespoke art assets/);
+    }
+    const footer = html.slice(html.indexOf("<footer"));
+    expect(footer).toContain("54 bespoke art files");
+    expect(footer).toContain("41 audio files");
+  });
+
+  it("compares both genres' real kernel calls, blueprint fields, balance JSON, and the .kiro chain", async () => {
+    const reuse = html.slice(html.indexOf('<section class="reuse"'), html.indexOf("</section>", html.indexOf('<section class="reuse"')));
+    for (const path of [".kiro/specs/", ".kiro/hooks/", ".kiro/steering/", "analyze_wave_balance"]) expect(reuse).toContain(path);
+    expect(css).toContain(".reuse-grid");
+    expect(css).toContain(".kiro-chain");
+
+    // JSON snippets must match the Power's real analyzer output for the shipped blueprints.
+    const modUrl = pathToFileURL(fileURLToPath(new URL("../../power/scripts/validate-blueprint.mjs", import.meta.url))).href;
+    const power = (await import(modUrl)) as { analyzeWaveBalance(bp: unknown): Record<string, unknown> };
+    const crypt = power.analyzeWaveBalance(loadJson("apps/crypt-warden/src/blueprint.json")) as { waves: Array<Record<string, unknown>> };
+    const action = power.analyzeWaveBalance(loadJson("apps/ddos-bastion/src/blueprint.json")) as { stageSummary: Record<string, unknown> };
+    const wave5 = crypt.waves[4]!;
+    for (const k of ["waveNumber", "threatCount", "totalHp", "maxBreachDamage", "budgetEnteringWave", "pressureRatio"]) {
+      expect(reuse).toContain(`"${k}": ${JSON.stringify(wave5[k])}`);
+    }
+    for (const k of ["enemyCount", "bossCount", "totalEnemyHp", "totalBossHp", "reachablePickupBudget", "totalAvailableBudget", "upgradeBudgetRatio"]) {
+      expect(reuse).toContain(`"${k}": ${JSON.stringify(action.stageSummary[k])}`);
+    }
+  });
+
+  it("kernel snippets include START_WAVE / START_RUN and really advance both simulations into running", () => {
+    const reuse = html.slice(html.indexOf('<section class="reuse"'), html.indexOf("</section>", html.indexOf('<section class="reuse"')));
+    for (const api of ["createSimulation(", "applyCommand(", "stepSimulation(", "createActionSimulation(", "applyActionCommand(", "stepActionSimulation("]) {
+      expect(reuse).toContain(api);
+    }
+    expect(reuse).toContain('{ type: "START_WAVE" }');
+    expect(reuse).toContain('{ type: "START_RUN" }');
+
+    const grid = loadJson<WorldBlueprint>("apps/crypt-warden/src/blueprint.json");
+    const placed = applyCommand(createSimulation(grid), { type: "PLACE_NODE", blueprintId: "lantern", x: 3, y: 4 });
+    expect(placed.accepted).toBe(true);
+    const wave = applyCommand(placed.state, { type: "START_WAVE" });
+    expect(wave.accepted).toBe(true);
+    expect(stepSimulation(wave.state, 16).state.phase).toBe("running");
+
+    const action = loadJson<ActionWorldBlueprint>("apps/ddos-bastion/src/blueprint.json");
+    const run = applyActionCommand(createActionSimulation(action), { type: "START_RUN" });
+    expect(run.accepted).toBe(true);
+    const cast = applyActionCommand(run.state, { type: "CAST_SKILL", skillId: "elastic_pool" });
+    expect(cast.accepted).toBe(true);
+    expect(stepActionSimulation(cast.state, 16).state.phase).toBe("running");
+  });
+
+  it("has share-card metadata and contains no machine paths or invented repository URLs", () => {
+    for (const tag of [
+      'property="og:title"',
+      'property="og:description"',
+      'property="og:type" content="website"',
+      'property="og:image" content="./og-portal.png"',
+      'name="twitter:card" content="summary_large_image"'
+    ]) {
+      expect(html).toContain(tag);
+    }
+    expect(html).not.toMatch(/\/Users\//);
+    expect(html).not.toMatch(/github\.com/i);
+  });
+
+  it("buildSite() copies docs/screenshots/portal.png byte-for-byte to og-portal.png in a fresh temp dir", async () => {
+    expect(buildScript).toContain('"docs", "screenshots", "portal.png"');
+    const shot = fileURLToPath(new URL("../../docs/screenshots/portal.png", import.meta.url));
+    expect(existsSync(shot)).toBe(true);
+    const site = (await import(pathToFileURL(fileURLToPath(new URL("../../scripts/build-site.mjs", import.meta.url))).href)) as {
+      buildSite(o: { outDir: string; siteOrigin?: string; includeApps?: boolean }): { outDir: string; shareImageUrl: string };
+      resolveShareImageUrl(origin: unknown): string | null;
+    };
+    const metaOf = (dir: string, attr: string): string | undefined =>
+      readFileSync(join(dir, "index.html"), "utf8").match(new RegExp(`<meta\\s+${attr}\\s+content="([^"]*)"`))?.[1];
+
+    const tmp = mkdtempSync(join(tmpdir(), "kiroween-site-"));
+    try {
+      const local = site.buildSite({ outDir: join(tmp, "local"), siteOrigin: "", includeApps: false });
+      expect(local.shareImageUrl).toBe("./og-portal.png");
+      expect(readFileSync(join(local.outDir, "og-portal.png")).equals(readFileSync(shot))).toBe(true);
+      expect(metaOf(local.outDir, 'property="og:image"')).toBe("./og-portal.png");
+      expect(metaOf(local.outDir, 'name="twitter:image"')).toBe("./og-portal.png");
+
+      const published = site.buildSite({ outDir: join(tmp, "pub"), siteOrigin: "https://example.com/kiroween", includeApps: false });
+      expect(published.shareImageUrl).toBe("https://example.com/kiroween/og-portal.png");
+      expect(metaOf(published.outDir, 'property="og:image"')).toBe("https://example.com/kiroween/og-portal.png");
+      expect(metaOf(published.outDir, 'name="twitter:image"')).toBe("https://example.com/kiroween/og-portal.png");
+      expect(readFileSync(join(published.outDir, "og-portal.png")).equals(readFileSync(shot))).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+    expect(site.resolveShareImageUrl("https://example.com/kiroween/")).toBe("https://example.com/kiroween/og-portal.png");
+    expect(site.resolveShareImageUrl("https://example.com")).toBe("https://example.com/og-portal.png");
+    for (const bad of [undefined, "", "example.com", "ftp://example.com/", "javascript:alert(1)"]) {
+      expect(site.resolveShareImageUrl(bad)).toBeNull();
+    }
+  });
+
+  const loadSite = async () =>
+    (await import(pathToFileURL(fileURLToPath(new URL("../../scripts/build-site.mjs", import.meta.url))).href)) as {
+      buildSite(o: { rootDir?: string; outDir: string; siteOrigin?: string; includeApps?: boolean }): { outDir: string };
+      resolveShareImageUrl(origin: unknown): string | null;
+      prepareOutDir(rootDir: string, outDir: string): string;
+    };
+  const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+
+  it("rejects a siteOrigin / PUBLIC_BASE_URL with embedded credentials without echoing them", async () => {
+    const site = await loadSite();
+    for (const origin of ["https://user:pass@example.com", "https://user@example.com/kiroween/"]) {
+      let message = "";
+      try {
+        site.resolveShareImageUrl(origin);
+      } catch (err) {
+        message = err instanceof Error ? err.message : String(err);
+      }
+      expect(message).toBe("siteOrigin must not contain embedded URL credentials.");
+      expect(message).not.toContain("user");
+      expect(message).not.toContain("pass");
+    }
+    const tmp = mkdtempSync(join(tmpdir(), "kiroween-site-"));
+    try {
+      expect(() => site.buildSite({ outDir: join(tmp, "out"), siteOrigin: "https://user:pass@example.com", includeApps: false })).toThrow(
+        /embedded URL credentials/
+      );
+      expect(existsSync(join(tmp, "out"))).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("buildSite() refuses dangerous outDir targets and only removes its own artifacts elsewhere", async () => {
+    const site = await loadSite();
+    const dangerous = [repoRoot, join(repoRoot, ".."), "/", homedir(), join(repoRoot, "portal"), join(repoRoot, "apps", "crypt-warden"), join(repoRoot, ".kiro"), join(repoRoot, "node_modules", "x")];
+    for (const outDir of dangerous) {
+      expect(() => site.prepareOutDir(repoRoot, outDir)).toThrow(/Refusing/);
+      expect(() => site.buildSite({ rootDir: repoRoot, outDir, siteOrigin: "", includeApps: false })).toThrow(/Refusing/);
+    }
+    expect(existsSync(join(repoRoot, "portal", "index.html"))).toBe(true);
+
+    // A non-empty directory outside dist-site and the temp dir keeps unrelated files.
+    const shared = join(repoRoot, ".site-out-guard-test");
+    rmSync(shared, { recursive: true, force: true });
+    try {
+      mkdirSync(join(shared, "assets"), { recursive: true });
+      writeFileSync(join(shared, "keep.txt"), "user data", "utf8");
+      writeFileSync(join(shared, "index.html"), "stale", "utf8");
+      writeFileSync(join(shared, "assets", "stale.png"), "stale", "utf8");
+      site.buildSite({ rootDir: repoRoot, outDir: shared, siteOrigin: "", includeApps: false });
+      expect(readFileSync(join(shared, "keep.txt"), "utf8")).toBe("user data");
+      expect(existsSync(join(shared, "assets", "stale.png"))).toBe(false);
+      expect(readFileSync(join(shared, "index.html"), "utf8")).not.toBe("stale");
+    } finally {
+      rmSync(shared, { recursive: true, force: true });
+    }
+
+    // A dedicated temp subdirectory is wiped wholesale.
+    const tmp = mkdtempSync(join(tmpdir(), "kiroween-site-"));
+    try {
+      writeFileSync(join(tmp, "old.txt"), "old", "utf8");
+      expect(site.prepareOutDir(repoRoot, tmp)).toBe(tmp);
+      expect(existsSync(tmp)).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

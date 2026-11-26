@@ -1,5 +1,6 @@
-import { spawnActionProjectile } from "./action-enemies.js";
-import { damageEnemy, damagePlayer, rectsOverlap } from "./action-physics.js";
+import { damageEnemy, damagePlayer } from "./action-contacts.js";
+import { spawnActionProjectile } from "./action-enemy-attacks.js";
+import { rectsOverlap } from "./action-physics.js";
 import type {
   ActionEnemyBlueprint,
   ActionEvent,

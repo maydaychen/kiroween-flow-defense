@@ -6,8 +6,10 @@ import { CRYPT_AUDIO, createAudio, type AudioEngine } from "./audio";
 import { CRYPT_SAMPLES } from "./audio-samples";
 import { createGame, pointerToCell, type Game } from "./game";
 import { createHud, showBlueprintErrors, type Hud } from "./hud";
+import { isEditableTarget, isInteractiveTarget, isOneShotAction, resolveShortcut } from "./input";
+import { recordVictory } from "./records";
 import { createRenderer, type Renderer } from "./renderer";
-import { BOSS_DEMO_PLACEMENTS, createBlueprintStudio } from "./studio";
+import { BOSS_DEMO_PLACEMENTS, buildBossDemoBlueprint, createBlueprintStudio, isBossDemoLaunch } from "./studio";
 
 interface Session {
   game: ReturnType<typeof createGame>;
@@ -15,12 +17,8 @@ interface Session {
   hud: Hud;
   renderer: Renderer;
   leftDown: boolean;
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (target as HTMLElement).isContentEditable;
+  /** Victory already merged into the best records for this run. */
+  recorded: boolean;
 }
 
 /** Places the Boss Demo preset defenses on a fresh simulation. */
@@ -78,6 +76,7 @@ function boot(): void {
       upgrade: () => game.upgradeSelected(),
       sell: () => game.sellSelected(),
       retry: () => {
+        s.recorded = false;
         s.renderer.reset();
         audio.resetRun();
         hud.resetRun();
@@ -91,7 +90,7 @@ function boot(): void {
     if (wasMuted) hud.setMuted(true);
 
     const renderer = createRenderer(hud.canvas, hud.stage);
-    const s: Session = { game, audio, hud, renderer, leftDown: false };
+    const s: Session = { game, audio, hud, renderer, leftDown: false, recorded: false };
     session = s;
 
     // Studio buttons are click handlers, so unlocking here lets the demo play sound immediately.
@@ -140,13 +139,20 @@ function boot(): void {
       game.pointerUp(cellAt(e));
       if (e.pointerType !== "mouse") game.hover(null);
     });
+    // Right-click cancels the armed tower or the inspected one instead of opening the browser menu.
+    hud.canvas.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      game.clearSelection();
+    });
     hud.canvas.addEventListener("pointercancel", () => {
       s.leftDown = false;
       game.pointerCancel();
     });
   }
 
-  mountWorld(defaultBlueprint);
+  // `?demo=boss` deep-links straight into the Boss Wave 5 Demo. Audio still waits for the first user gesture.
+  if (isBossDemoLaunch(window.location.search)) mountWorld(buildBossDemoBlueprint(defaultBlueprint), { bossDemo: true });
+  else mountWorld(defaultBlueprint);
 
   window.addEventListener("blur", () => {
     if (!session) return;
@@ -161,11 +167,30 @@ function boot(): void {
   window.addEventListener("keydown", unlock, true);
 
   window.addEventListener("keydown", (e) => {
-    if (!session || studio.isOpen() || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
-    if (e.key === "Escape") {
-      session.game.clearSelection();
-    } else if (e.key >= "1" && e.key <= "4") {
-      session.game.armBuild(Number(e.key));
+    if (!session || studio.isOpen() || isEditableTarget(e.target)) return;
+    const phase = session.game.view.sim.phase;
+    const ctx = {
+      interactiveFocus: isInteractiveTarget(e.target),
+      overlayOpen: phase === "victory" || phase === "defeat"
+    };
+    if (e.repeat) {
+      // Held U / S / T / Space never re-fire; still swallow the browser default (page scroll) for held Space/Delete.
+      const held = resolveShortcut({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey }, ctx);
+      if (held && isOneShotAction(held)) {
+        if (held.type === "start" || held.type === "sell") e.preventDefault();
+        return;
+      }
+    }
+    const action = resolveShortcut(e, ctx);
+    if (!action) return;
+    const game = session.game;
+    switch (action.type) {
+      case "cancel": game.clearSelection(); break;
+      case "arm": game.armBuild(action.index); break;
+      case "start": e.preventDefault(); game.startWave(); break;
+      case "upgrade": game.upgradeSelected(); break;
+      case "sell": e.preventDefault(); game.sellSelected(); break;
+      case "cycleTarget": game.cycleTargeting(); break;
     }
   });
 
@@ -182,6 +207,11 @@ function boot(): void {
       session.renderer.observe(events, session.game.view, ts);
       session.renderer.render(session.game.view, ts);
       session.hud.update(session.game.view, session.game.inspect());
+      const sim = session.game.view.sim;
+      if (sim.phase === "victory" && !session.recorded) {
+        session.recorded = true;
+        session.hud.setRecord(recordVictory(sim.blueprint.id, sim.score, sim.totalElapsedMs));
+      }
     }
     requestAnimationFrame(frame);
   };

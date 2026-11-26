@@ -4,7 +4,7 @@ import "./styles.css";
 import rawBlueprint from "./blueprint.json";
 import { BASTION_AUDIO, createAudio, type AudioEngine } from "./audio";
 import { BASTION_SAMPLES } from "./audio-samples";
-import { canCastSkills, handleSkillKey } from "./controls";
+import { canCastSkills, handleSkillKey, isBossDemoLaunch, isPauseKey, togglePauseSpeed } from "./controls";
 import { createGame } from "./game";
 import { createHud, showBlueprintErrors, type Hud } from "./hud";
 import { createRenderer, type Renderer } from "./renderer";
@@ -15,6 +15,9 @@ interface Session {
   audio: AudioEngine;
   hud: Hud;
   renderer: Renderer;
+  enterBossDemo(opts?: { unlockAudio?: boolean }): void;
+  /** Last cooldown nudge already voiced by `audio.cooldownDenied()`. */
+  nudgeSeq: number;
 }
 
 interface KeyState {
@@ -92,10 +95,10 @@ function boot(): void {
     if (wasMuted) audio.setMuted(true);
     let inBossDemo = Boolean(opts?.bossDemo);
 
-    const enterBossDemo = (): void => {
+    const enterBossDemo = (o?: { unlockAudio?: boolean }): void => {
       inBossDemo = true;
       resetKeys();
-      if (!audio.muted) audio.unlock();
+      if (!audio.muted && o?.unlockAudio !== false) audio.unlock();
       s.renderer.reset();
       audio.resetRun();
       hud.resetRun();
@@ -115,7 +118,7 @@ function boot(): void {
         inBossDemo = false;
         game.startRun();
       },
-      jumpToBoss: enterBossDemo,
+      jumpToBoss: () => enterBossDemo(),
       setSpeed: (sp) => game.setSpeed(sp),
       openBlueprint: () => {
         resetKeys();
@@ -140,7 +143,7 @@ function boot(): void {
     if (wasMuted) hud.setMuted(true);
 
     const renderer = createRenderer(hud.canvas, hud.stage);
-    const s: Session = { game, audio, hud, renderer };
+    const s: Session = { game, audio, hud, renderer, enterBossDemo, nudgeSeq: 0 };
     session = s;
 
     if (opts?.unlockAudio && !wasMuted) audio.unlock();
@@ -148,6 +151,8 @@ function boot(): void {
   }
 
   mountWorld(defaultBlueprint);
+  // `?demo=boss` deep-links straight into the Boss Arena Demo; audio still unlocks on the first click or key press.
+  if (isBossDemoLaunch(window.location.search)) (session as Session | null)?.enterBossDemo({ unlockAudio: false });
 
   window.addEventListener("blur", resetKeys);
 
@@ -158,6 +163,13 @@ function boot(): void {
 
   window.addEventListener("keydown", (e) => {
     if (!session || studio.isOpen() || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
+
+    const phase = session.game.view.sim.phase;
+    if (isPauseKey(e, { studioOpen: studio.isOpen(), overlayOpen: phase === "victory" || phase === "defeat" })) {
+      e.preventDefault();
+      session.game.setSpeed(togglePauseSpeed(session.game.view.speed));
+      return;
+    }
 
     if (handleSkillKey(e, session.game) !== "none") {
       e.preventDefault();
@@ -209,6 +221,11 @@ function boot(): void {
       const events = session.game.drainEvents();
       session.audio.beginFrame();
       session.audio.handle(events, session.game.view.camera.x, session.game.view.camera.viewWidth);
+      const nudge = session.game.view.cooldownNudge;
+      if (nudge && nudge.seq !== session.nudgeSeq) {
+        session.nudgeSeq = nudge.seq;
+        session.audio.cooldownDenied();
+      }
       session.renderer.observe(events, session.game.view, ts);
       session.renderer.render(session.game.view, ts);
       session.hud.update(session.game.view, session.game.skillSummaries());

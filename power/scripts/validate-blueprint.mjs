@@ -29,6 +29,37 @@ function expandRoute(waypoints) {
   return cells;
 }
 
+/** Mirrors the kernel: spawnOnDeath count in 1..6, known target id, and no reference chain looping back on itself. */
+function validateSpawnOnDeath(threatTypes, threatIds, push) {
+  const edges = new Map();
+  threatTypes.forEach((t, idx) => {
+    if (!isRecord(t) || t.spawnOnDeath === undefined) return;
+    const p = `threatTypes[${idx}].spawnOnDeath`;
+    const spec = t.spawnOnDeath;
+    if (!isRecord(spec) || !isNonEmptyString(spec.threatTypeId) || !isIntInRange(spec.count, 1, 6)) {
+      push("INVALID_SPAWN_ON_DEATH", p, "spawnOnDeath must define threatTypeId and integer count in 1..6.");
+      return;
+    }
+    if (!threatIds.has(spec.threatTypeId)) {
+      push("UNKNOWN_SPAWN_ON_DEATH_THREAT", `${p}.threatTypeId`, `Unknown threatTypeId '${spec.threatTypeId}'.`);
+      return;
+    }
+    if (isNonEmptyString(t.id) && !edges.has(t.id)) edges.set(t.id, spec.threatTypeId);
+  });
+  threatTypes.forEach((t, idx) => {
+    if (!isRecord(t) || !isNonEmptyString(t.id) || !edges.has(t.id)) return;
+    const seen = new Set();
+    let cursor = edges.get(t.id);
+    while (cursor !== undefined && !seen.has(cursor) && cursor !== t.id) {
+      seen.add(cursor);
+      cursor = edges.get(cursor);
+    }
+    if (cursor === t.id) {
+      push("SPAWN_ON_DEATH_CYCLE", `threatTypes[${idx}].spawnOnDeath`, `spawnOnDeath chain from '${t.id}' loops back to itself.`);
+    }
+  });
+}
+
 /** Validates either a grid-flow WorldBlueprint or a side-scroll-2d ActionWorldBlueprint. */
 export function validateWorldBlueprint(bp) {
   const issues = [];
@@ -145,6 +176,15 @@ export function validateWorldBlueprint(bp) {
       if (node.slowFactor !== undefined && (!isFiniteNum(node.slowFactor) || node.slowFactor <= 0 || node.slowFactor > 1)) {
         push("INVALID_SLOW_FACTOR", `${p}.slowFactor`, "slowFactor must be in (0, 1].");
       }
+      if (node.upgradeRangeBonus !== undefined && (!isFiniteNum(node.upgradeRangeBonus) || node.upgradeRangeBonus < 0)) {
+        push("INVALID_UPGRADE_RANGE_BONUS", `${p}.upgradeRangeBonus`, "upgradeRangeBonus must be a finite number >= 0.");
+      }
+      if (
+        node.upgradeIntervalScale !== undefined &&
+        (!isFiniteNum(node.upgradeIntervalScale) || node.upgradeIntervalScale <= 0 || node.upgradeIntervalScale > 1)
+      ) {
+        push("INVALID_UPGRADE_INTERVAL_SCALE", `${p}.upgradeIntervalScale`, "upgradeIntervalScale must be in (0, 1].");
+      }
     });
   }
 
@@ -170,6 +210,7 @@ export function validateWorldBlueprint(bp) {
         push("INVALID_THREAT_STATS", p, "Threat stats out of valid numeric ranges.");
       }
     });
+    validateSpawnOnDeath(bp.threatTypes, threatIds, push);
   }
 
   if (!Array.isArray(bp.waves) || bp.waves.length === 0) {
@@ -233,8 +274,30 @@ export function analyzeWaveBalance(bp) {
   }
 
   const threatMap = new Map(bp.threatTypes.map((t) => [t.id, t]));
+  // Validation guarantees acyclic spawnOnDeath chains, so this recursion terminates.
+  const expandedTotals = (t) => {
+    const own = { hp: t.maxHp, count: 1, reward: t.reward };
+    const spec = t.spawnOnDeath;
+    if (!spec) return own;
+    const child = expandedTotals(threatMap.get(spec.threatTypeId));
+    return {
+      hp: own.hp + child.hp * spec.count,
+      count: own.count + child.count * spec.count,
+      reward: own.reward + child.reward * spec.count
+    };
+  };
+  // Worst-case leak per threat: either it leaks itself, or it dies on the route and every death spawn leaks.
+  // The visited set guards against unexpected cycles even though validation already rejects them.
+  const maxBreachLoss = (t, visited = new Set()) => {
+    const spec = t.spawnOnDeath;
+    const child = spec ? threatMap.get(spec.threatTypeId) : undefined;
+    if (!spec || !child || visited.has(t.id)) return t.integrityLoss;
+    const next = new Set(visited).add(t.id);
+    return Math.max(t.integrityLoss, spec.count * maxBreachLoss(child, next));
+  };
   const nodeEfficiency = bp.nodeTypes.map((n) => {
-    const baseDps = (n.damage * 1000) / n.fireIntervalMs;
+    // Mirrors the kernel's getNodeIntervalMs(bp, 1) 80ms cadence floor.
+    const baseDps = (n.damage * 1000) / Math.max(80, Math.round(n.fireIntervalMs));
     const dpsPerCost = baseDps / n.cost;
     return {
       id: n.id,
@@ -255,20 +318,26 @@ export function analyzeWaveBalance(bp) {
     let totalThreatCount = 0;
     let totalReward = 0;
     let maxBreachDamage = 0;
+    let unopposedBreachDamage = 0;
     let weightedExposureSec = 0;
+    let scheduledCount = 0;
 
     for (const group of wave.groups) {
       const t = threatMap.get(group.threatTypeId);
       const rLen = validation.metrics.routeLengths[group.routeIndex ?? 0] ?? validation.metrics.routeLengths[0];
       const travelSec = (rLen - 1) / t.speed;
-      totalHp += t.maxHp * group.count;
-      totalThreatCount += group.count;
-      totalReward += t.reward * group.count;
-      maxBreachDamage += t.integrityLoss * group.count;
+      const totals = expandedTotals(t);
+      totalHp += totals.hp * group.count;
+      totalThreatCount += totals.count * group.count;
+      totalReward += totals.reward * group.count;
+      maxBreachDamage += maxBreachLoss(t) * group.count;
+      // Unopposed means nothing is killed, so only scheduled threats leak and no death spawns appear.
+      unopposedBreachDamage += t.integrityLoss * group.count;
       weightedExposureSec += travelSec * group.count;
+      scheduledCount += group.count;
     }
 
-    const avgExposureSec = totalThreatCount > 0 ? weightedExposureSec / totalThreatCount : 0;
+    const avgExposureSec = scheduledCount > 0 ? weightedExposureSec / scheduledCount : 0;
     const estFieldDps = cumulativeBudget * bestStarterDpsPerBudget * 0.72;
     const estClearCapacity = estFieldDps * avgExposureSec;
     const pressureRatio = estClearCapacity > 0 ? totalHp / estClearCapacity : Infinity;
@@ -279,8 +348,10 @@ export function analyzeWaveBalance(bp) {
     if (prevTotalHp > 0 && totalHp < prevTotalHp * 0.85) {
       warnings.push(`Wave ${wave.waveNumber} has noticeably lower total HP (${totalHp}) than wave ${wave.waveNumber - 1} (${prevTotalHp}).`);
     }
-    if (maxBreachDamage < bp.resources.maxIntegrity && wave.waveNumber === bp.waves.length) {
-      warnings.push(`Final wave total breach damage (${maxBreachDamage}) cannot defeat maxIntegrity (${bp.resources.maxIntegrity}) even unopposed.`);
+    if (unopposedBreachDamage < bp.resources.maxIntegrity && wave.waveNumber === bp.waves.length) {
+      warnings.push(
+        `Final wave unopposed breach damage (${unopposedBreachDamage}) cannot defeat maxIntegrity (${bp.resources.maxIntegrity}).`
+      );
     }
 
     const row = {
@@ -289,6 +360,7 @@ export function analyzeWaveBalance(bp) {
       threatCount: totalThreatCount,
       totalHp,
       maxBreachDamage,
+      unopposedBreachDamage,
       killReward: totalReward,
       clearBonus: wave.clearBonus,
       budgetEnteringWave: cumulativeBudget,
@@ -348,7 +420,7 @@ function runCli() {
       );
       for (const w of report.waves) {
         console.log(
-          `       W${w.waveNumber} "${w.title}": mobs=${w.threatCount}, totalHp=${w.totalHp}, maxBreach=${w.maxBreachDamage}, budgetIn=${w.budgetEnteringWave}, pressure=${w.pressureRatio}`
+          `       W${w.waveNumber} "${w.title}": mobs=${w.threatCount}, totalHp=${w.totalHp}, maxBreach=${w.maxBreachDamage}, unopposedBreach=${w.unopposedBreachDamage}, budgetIn=${w.budgetEnteringWave}, pressure=${w.pressureRatio}`
         );
       }
     }

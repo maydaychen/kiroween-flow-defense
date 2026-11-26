@@ -1,4 +1,4 @@
-import { resolveNodeAttack, selectPrimaryTarget } from "./combat.js";
+import { getNodeIntervalMs, resolveNodeAttack, selectPrimaryTarget } from "./combat.js";
 import { cloneState } from "./commands.js";
 import { sampleRoutePosition } from "./pathing.js";
 import type {
@@ -11,6 +11,67 @@ import type {
 } from "./types.js";
 
 const MAX_SUBSTEP_MS = 100;
+/** Progress gap (cells) between death-spawned threats so they never overlap exactly. */
+const DEATH_SPAWN_STAGGER_CELLS = 0.15;
+/** Below this backward gap (death right at the entrance) children fan out forward instead. */
+const MIN_DEATH_SPAWN_STAGGER_CELLS = 0.03;
+
+/**
+ * Distinct starting progress for each death-spawned child. Children trail the parent by up to
+ * `DEATH_SPAWN_STAGGER_CELLS`, compressed to the progress actually behind it; when the parent dies
+ * at (or right next to) the entrance they fan forward within the first cell so none overlap exactly.
+ */
+function deathSpawnProgress(progress: number, count: number, i: number): number {
+  const base = Math.max(0, progress);
+  const back = Math.min(DEATH_SPAWN_STAGGER_CELLS, base / count);
+  if (back >= MIN_DEATH_SPAWN_STAGGER_CELLS) return base - i * back;
+  return base + i * (DEATH_SPAWN_STAGGER_CELLS / count);
+}
+
+function pushThreat(
+  next: SimulationState,
+  threatBp: ThreatBlueprint,
+  routeIndex: number,
+  progressCells: number,
+  events: SimulationEvent[]
+): void {
+  const route = next.expandedRoutes[routeIndex];
+  if (!route) return;
+  const pos = sampleRoutePosition(route, progressCells);
+  const threatId = `threat-${next.nextEntitySeq}`;
+  next.nextEntitySeq += 1;
+  next.threats.push({
+    id: threatId,
+    blueprintId: threatBp.id,
+    routeIndex,
+    progressCells,
+    x: pos.x,
+    y: pos.y,
+    hp: threatBp.maxHp,
+    maxHp: threatBp.maxHp,
+    slowFactor: 1,
+    slowRemainingMs: 0,
+    reachedEnd: false
+  });
+  events.push({ type: "threat_spawned", threatId, blueprintId: threatBp.id, routeIndex });
+}
+
+/** Spawns `spawnOnDeath` children at each eliminated threat's route progress (same wave, same route). */
+function spawnDeathChildren(
+  next: SimulationState,
+  eliminated: readonly ActiveThreat[],
+  threatBpMap: ReadonlyMap<string, ThreatBlueprint>,
+  events: SimulationEvent[]
+): void {
+  for (const dead of eliminated) {
+    const spec = threatBpMap.get(dead.blueprintId)?.spawnOnDeath;
+    const childBp = spec ? threatBpMap.get(spec.threatTypeId) : undefined;
+    if (!spec || !childBp) continue;
+    for (let i = 0; i < spec.count; i += 1) {
+      pushThreat(next, childBp, dead.routeIndex, deathSpawnProgress(dead.progressCells, spec.count, i), events);
+    }
+  }
+}
 
 function spawnDueThreats(
   next: SimulationState,
@@ -21,32 +82,7 @@ function spawnDueThreats(
   for (const spawn of next.pendingSpawns) {
     if (spawn.spawnAtMs <= next.waveElapsedMs) {
       const threatBp = threatBpMap.get(spawn.threatTypeId);
-      const route = next.expandedRoutes[spawn.routeIndex];
-      if (threatBp && route) {
-        const pos = sampleRoutePosition(route, 0);
-        const threatId = `threat-${next.nextEntitySeq}`;
-        next.nextEntitySeq += 1;
-        const spawned: ActiveThreat = {
-          id: threatId,
-          blueprintId: threatBp.id,
-          routeIndex: spawn.routeIndex,
-          progressCells: 0,
-          x: pos.x,
-          y: pos.y,
-          hp: threatBp.maxHp,
-          maxHp: threatBp.maxHp,
-          slowFactor: 1,
-          slowRemainingMs: 0,
-          reachedEnd: false
-        };
-        next.threats.push(spawned);
-        events.push({
-          type: "threat_spawned",
-          threatId,
-          blueprintId: threatBp.id,
-          routeIndex: spawn.routeIndex
-        });
-      }
+      if (threatBp) pushThreat(next, threatBp, spawn.routeIndex, 0, events);
     } else {
       remainingSpawns.push(spawn);
     }
@@ -123,12 +159,14 @@ function advanceSubstep(
     const primary = selectPrimaryTarget(node, nodeBp, next.threats);
     if (!primary) continue;
 
-    node.cooldownMs = nodeBp.fireIntervalMs;
+    node.cooldownMs = getNodeIntervalMs(nodeBp, node.level);
     const result = resolveNodeAttack(node, nodeBp, primary, next.threats, threatBpMap);
     next.budget += result.budgetGain;
     next.score += result.scoreGain;
     events.push(...result.events);
+    const eliminated = next.threats.filter((t) => t.hp <= 0);
     next.threats = next.threats.filter((t) => t.hp > 0);
+    spawnDeathChildren(next, eliminated, threatBpMap, events);
   }
 
   if (next.pendingSpawns.length === 0 && next.threats.length === 0) {

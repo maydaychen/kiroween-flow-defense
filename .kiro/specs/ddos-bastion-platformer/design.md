@@ -8,12 +8,15 @@ The Kernel gains a second mode beside `grid-flow`. Both modes share `computeActu
 
 | File | Responsibility |
 | --- | --- |
-| `action-types.ts` | `ActionWorldBlueprint`, `ActionCommand`, `ActionEvent`, `ActionState` and entity types. |
+| `action-blueprint-types.ts` | `ActionWorldBlueprint`, `ActionPhysicsBlueprint` (incl. optional jump/stomp/pit tuning), skill, enemy, spawn, and pickup specs. |
+| `action-types.ts` | `ActionCommand`, `ActionEvent`, `ActionState`, and runtime entity types; re-exports the blueprint types. |
 | `action-validator.ts` | Root, physics, goal, platforms, spawn safety, fall-speed tunneling bound, and skills. |
 | `action-validate-entities.ts` | Enemy types (including `weakTag` / `resistTag`), enemy spawns, pickups, and world-bounds checks. |
 | `action-sim.ts` | `createActionSimulation` (validates once, computes initial `grounded`), `applyActionCommand`, `stepActionSimulation` with `MAX_ACTION_SUBSTEP_MS = 16`. |
-| `action-physics.ts` | Hero movement, jumps, platform resolution, pit fall, damage, and stomp contacts. |
-| `action-enemies.ts` | Enemy behaviors (`patrol`, `charger`, `turret`, `boss`), bolts, fallen-enemy cleanup, and `JUMP_TO_BOSS`. |
+| `action-physics.ts` | Hero movement, jump-cut / apex-hang / fall gravity, platform resolution, safe-point recording, and pit-fall damage + respawn. |
+| `action-contacts.ts` | Enemy and player damage, knockback, and stomp contacts (bosses included). |
+| `action-enemy-attacks.ts` | Projectile spawning, turret `350 ms` windup, and boss phase 2 (speed `x1.28`, three-bolt fan). |
+| `action-enemies.ts` | Enemy movement (`patrol`, `charger`), boss engagement, fallen-enemy cleanup, and `JUMP_TO_BOSS`. |
 | `action-skills.ts` | `dash_shield`, `slow_nova`, `pierce_beam`, `homing_volley`, cooldowns, and projectiles. |
 
 ### Key decisions
@@ -21,7 +24,9 @@ The Kernel gains a second mode beside `grid-flow`. Both modes share `computeActu
 - **Immutability**: every command and step clones state (`cloneActionState`); rejected commands return the input state unchanged.
 - **Anti-tunneling**: with `16 ms` substeps, a fall can skip a platform only when `maxFallSpeed * 0.016 >= 44 + platformHeight`. The validator rejects that instead of adding swept collision.
 - **Spawn safety**: the validator requires the spawn hitbox inside the world, off every platform, and above ground. A spawn resting on a platform starts grounded.
-- **Stomp resets jumps**: `jumpsUsed = 0` after a stomp gives Mario-style chained bounces.
+- **Stomp resets jumps**: `jumpsUsed = 0` after a stomp gives Mario-style chained bounces. Bosses can be stomped too (`16 px` tolerance); the bounce lifts the Hero clear so a stomp never also costs contact damage.
+- **Pit respawn**: a fall costs `pitFallDamage` (default `25`) and respawns the Hero at the last safe point with `1200 ms` invulnerability; only a fall that empties integrity ends the run with `pit_fall`.
+- **Knockback lock**: hurt knockback ignores movement input for `knockbackRemainingMs = 140`, a dedicated timer, so respawn invulnerability never freezes input.
 - **Boss safety net**: a boss that falls out of the world is returned to the nearest arena platform. Fallen non-boss enemies are removed.
 - **`JUMP_TO_BOSS`**: kept as a showcase command for the Boss Arena Demo; scripted tests never use it.
 

@@ -69,6 +69,13 @@
 
 ## 最近验证
 
+- `2026-11-27 02:25` 双游戏全量体验升级（`C1`--`C6`、`D1`--`D10`、`G1`--`G7`）、Codex 两轮交叉复审修复与实时 Chromium 验收通过：
+  - **内核与 Power 基础设施**：`applyCommand` / `applyActionCommand` 新增结构化 `RejectionCode`；`NodeBlueprint` 支持可选 `upgradeRangeBonus` / `upgradeIntervalScale`、`ThreatBlueprint` 支持可选 `spawnOnDeath`（入口压缩间距并分离分析器 `unopposedBreachDamage`）；`Action` 内核支持 Boss 50% 血量二阶段、踩 Boss 弹开、掉坑扣 `pitFallDamage` 并检查完整碰撞盒后于安全点重生、`stompDamage` / 跳跃物理参数与炮台 `windupRemainingMs`；
+  - **Crypt Warden & DDoS Bastion & Portal**：塔防重平衡升级经济、`idle` 开局引导与 `Space`/`U`/`S`/`T`/右键取消、Lich 死亡分裂与顶部 Boss 血条、迫击炮抛物线/弩箭/后坐/灵魂粒子、`coverageCount` 按塔型静态缓存热力预览、Chronicle 按波汇总；横版平台 Boss 提至 `1150 HP` 并固定多 Boss 追踪血条、Bot 踩头一击秒杀、顿帧/微震/碎片粒子/落地压扁与弹簧音效、冷却零刷屏、走廊进度条与 `P`/`Esc` 暂停、死区朝向与 Boss 构图镜头；双端支持 `?demo=boss` 深链与防原型污染的 `localStorage` 最佳纪录；Portal 新增直达 Boss 按钮、Skeleton Crew 架构代码/平衡 JSON 对照区与安全 `buildSite()` 分享图装配；
+  - **Codex 两轮复审与最终修复**：第 1 轮（`0 P0 / 0 P1 / 6 P2 / 6 P3`）与第 2 轮（`0 P0 / 2 P1 / 4 P2 / 4 P3`）问题（含 `buildSite` 凭据与清理范围防护、复活点碰撞盒校验、多 Boss 跟踪等）已全数由 `claude-opus-5.5` 修复；
+  - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：`4` 套 TS `0` 错误、核心 `37` 用例、应用 `330` 用例、`Power` 双模自测、双蓝图与 `dist-site/` 装配均通过；内核 `<= 224` 行、应用 `<= 495` 行、Power `<= 472` 行，零本机绝对路径残留；
+  - **实时 Chromium 全链路验收通过**（`http://localhost:4175/`，`1280x720`，`0` 控制台 / 页面 / 404 报错）：Portal 对比区与 `/og-portal.png`、双端 `?demo=boss` 直达、`Crypt Warden` `KeyU` 升级、`DDoS Bastion` 正常掉坑扣 `25 SLA %` 安全重生、Boss `1150 HP` 固定血条、冷却连按零刷屏与 `P` 键暂停均实测通过（第 2 轮 `P1`/`P2` 收尾微调后由自动化单测与静态站点重建完成复核）。
+
 - `2026-11-27 00:15` `DDoS Bastion` 2D 横版镜头平滑优化与全量门禁通过：
   - **镜头与视差改良**：[game.ts](apps/ddos-bastion/src/game.ts) 移除转向 `±110px` 瞬跳前瞻，改为水平聚焦死区（`32%`--`50%`，初始 `40%`）与指数时间阻尼 `cameraAlpha(dtMs)`；[renderer.ts](apps/ddos-bastion/src/renderer.ts) 改按 `nowMs` 真实帧间隔驱动镜头阻尼；[side-scroll-scenery.ts](apps/ddos-bastion/src/side-scroll-scenery.ts) 下调背景网格视差倍率至 `0.32`、透明度至 `0.18` 并取消整数取整步进，消除高刷屏与转向晃动；
   - **回归门禁与本地构建**：[bastion-platformer.test.ts](tests/apps/bastion-platformer.test.ts) 新增死区转身稳态、边界追随与 `120Hz/60Hz` 时间阻尼等价测试；`pnpm check && pnpm build:site` 退出码 `0`，`dist-site/` 已重建并更新至在线预览端口 `4175`。

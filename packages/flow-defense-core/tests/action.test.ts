@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  TURRET_WINDUP_MS,
   applyActionCommand,
   computeActualDamage,
   createActionSimulation,
@@ -9,6 +10,7 @@ import {
   stepActionSimulation,
   validateActionBlueprint,
   type ActionCommand,
+  type ActionState,
   type ActionWorldBlueprint
 } from "../src/index.js";
 
@@ -331,9 +333,10 @@ describe("flow-defense-core action unit suite", () => {
     expect(winRes.state.phase).toBe("victory");
     expect(winRes.events.some((e) => e.type === "victory")).toBe(true);
 
-    // Pit fall -> defeat
+    // Pit fall with SLA at or below pitFallDamage (default 25) -> defeat
     let pitState = createActionSimulation(bp);
     pitState = applyActionCommand(pitState, { type: "START_RUN" }).state;
+    pitState.integrity = 20;
     pitState.player.x = 720;
     pitState.player.y = bp.physics.worldHeight + 40;
     const pitRes = stepActionSimulation(pitState, 16);
@@ -445,9 +448,9 @@ describe("flow-defense-core action semantic validation & runtime polish", () => 
     expect(state.enemies.some((e) => e.id === "e-pit")).toBe(false);
     expect(state.enemies.some((e) => e.behavior === "boss")).toBe(true);
 
-    const hurt = { ...state, integrity: 37, player: { ...state.player, x: 720, y: bp.physics.worldHeight + 40 } };
+    const hurt = { ...state, integrity: 18, player: { ...state.player, x: 720, y: bp.physics.worldHeight + 40 } };
     const pit = stepActionSimulation(hurt, 16);
-    expect(pit.events).toContainEqual({ type: "player_damaged", damage: 37, integrityRemaining: 0, source: "pit" });
+    expect(pit.events).toContainEqual({ type: "player_damaged", damage: 18, integrityRemaining: 0, source: "pit" });
     expect(pit.state.phase).toBe("defeat");
   });
 });
@@ -513,5 +516,264 @@ describe("flow-defense-core action PBT invariants", () => {
       }),
       { numRuns: 150 }
     );
+  });
+});
+
+describe("flow-defense-core action kernel upgrades (codes, pit respawn, boss, turret, tuning)", () => {
+  const startSettled = (bp: ActionWorldBlueprint, settleMs = 320): ActionState =>
+    stepActionSimulation(applyActionCommand(createActionSimulation(bp), { type: "START_RUN" }).state, settleMs).state;
+  const enemyBolts = (s: ActionState) => s.projectiles.filter((p) => p.kind === "enemy_bolt");
+
+  it("attaches structured rejection codes while keeping the text reason", () => {
+    const bp = makeSampleActionBlueprint();
+    const idle = createActionSimulation(bp);
+    const castIdle = applyActionCommand(idle, { type: "CAST_SKILL", skillId: "sk-dash" });
+    expect(castIdle).toMatchObject({ accepted: false, code: "INVALID_PHASE" });
+    expect(castIdle.reason).toContain("Cannot cast skill");
+
+    const started = applyActionCommand(idle, { type: "START_RUN" });
+    expect(started.accepted).toBe(true);
+    expect(started.code).toBeUndefined();
+    expect(applyActionCommand(started.state, { type: "START_RUN" }).code).toBe("INVALID_PHASE");
+    expect(applyActionCommand(started.state, { type: "CAST_SKILL", skillId: "nope" }).code).toBe("UNKNOWN_ENTITY");
+    expect(applyActionCommand(started.state, { type: "UPGRADE_SKILL", skillId: "nope" }).code).toBe("UNKNOWN_ENTITY");
+
+    const cast = applyActionCommand(started.state, { type: "CAST_SKILL", skillId: "sk-beam" });
+    expect(cast.accepted).toBe(true);
+    expect(applyActionCommand(cast.state, { type: "CAST_SKILL", skillId: "sk-beam" }).code).toBe("ON_COOLDOWN");
+
+    let s = started.state;
+    s = applyActionCommand(s, { type: "UPGRADE_SKILL", skillId: "sk-dash" }).state;
+    s = applyActionCommand(s, { type: "UPGRADE_SKILL", skillId: "sk-dash" }).state;
+    expect(applyActionCommand(s, { type: "UPGRADE_SKILL", skillId: "sk-dash" }).code).toBe("MAX_LEVEL");
+    const broke = { ...started.state, budget: 0 };
+    expect(applyActionCommand(broke, { type: "UPGRADE_SKILL", skillId: "sk-dash" }).code).toBe("INSUFFICIENT_BUDGET");
+    const bogus = applyActionCommand(started.state, { type: "DANCE" } as unknown as ActionCommand);
+    expect(bogus).toMatchObject({ accepted: false, code: "INVALID_COMMAND" });
+  });
+
+  it("initializes safe points from spawn and JUMP_TO_BOSS, and windup at 0", () => {
+    const bp = makeSampleActionBlueprint();
+    const s = createActionSimulation(bp);
+    expect([s.player.lastSafeX, s.player.lastSafeY]).toEqual([bp.spawn.x, bp.spawn.y]);
+    expect(s.enemies.every((e) => e.windupRemainingMs === 0)).toBe(true);
+    const jumped = applyActionCommand(s, { type: "JUMP_TO_BOSS" }).state;
+    expect([jumped.player.lastSafeX, jumped.player.lastSafeY]).toEqual([jumped.player.x, jumped.player.y]);
+  });
+
+  it("records an inset safe point on wide platforms and centers it on narrow ones", () => {
+    const bp = makeSampleActionBlueprint();
+    bp.platforms.push({ x: 1400, y: 300, width: 40, height: 20 });
+    const s = startSettled(bp);
+    expect(s.player.grounded).toBe(true);
+    expect(s.player.lastSafeY).toBe(540 - 44);
+    expect(s.player.lastSafeX).toBeGreaterThanOrEqual(24);
+    expect(s.player.lastSafeX).toBeLessThanOrEqual(700 - 34 - 24);
+
+    s.player.x = 1403;
+    s.player.y = 300 - 44 - 2;
+    s.player.vy = 0;
+    s.player.grounded = false;
+    const landed = stepActionSimulation(s, 48).state;
+    expect(landed.player.grounded).toBe(true);
+    expect(landed.player.lastSafeX).toBe(1400 + (40 - 34) / 2);
+    expect(landed.player.lastSafeY).toBe(300 - 44);
+  });
+
+  it("never records a safe point whose hitbox overlaps a wall next to the ledge edge", () => {
+    const bp = makeSampleActionBlueprint();
+    // Ledge [1400, 1500) with a solid wall standing on its left part: the inset spot (x = 1424) is inside the wall.
+    bp.platforms.push({ x: 1400, y: 300, width: 100, height: 20 }, { x: 1400, y: 200, width: 40, height: 100 });
+    const s = startSettled(bp);
+    s.player.x = 1440;
+    s.player.y = 300 - 44 - 2;
+    s.player.vx = 0;
+    s.player.vy = 0;
+    s.player.grounded = false;
+    const landed = stepActionSimulation(s, 48).state;
+    expect(landed.player.grounded).toBe(true);
+    // Inset spot is blocked, so the clean standing spot flush against the wall is kept instead.
+    expect([landed.player.lastSafeX, landed.player.lastSafeY]).toEqual([1440, 300 - 44]);
+    const overlapsWall = (x: number, y: number) =>
+      bp.platforms.some((o) => x < o.x + o.width && x + 34 > o.x && y < o.y + o.height && y + 44 > o.y);
+    expect(overlapsWall(landed.player.lastSafeX, landed.player.lastSafeY)).toBe(false);
+
+    // Fall into the pit from the wall edge: the respawn lands clear of the wall and stays playable.
+    landed.player.y = bp.physics.worldHeight + 40;
+    const pit = stepActionSimulation(landed, 16).state;
+    expect(pit.phase).toBe("running");
+    expect(overlapsWall(pit.player.x, pit.player.y)).toBe(false);
+    expect([pit.player.x, pit.player.y]).toEqual([1440, 300 - 44]);
+
+  });
+
+  it("keeps playing after a pit fall with high SLA: deducts pitFallDamage and respawns at the safe point", () => {
+    const bp = makeSampleActionBlueprint();
+    const s = startSettled(bp);
+    const { lastSafeX, lastSafeY } = s.player;
+    s.player.x = 720;
+    s.player.y = bp.physics.worldHeight + 40;
+    const pit = stepActionSimulation(s, 16);
+    expect(pit.events).toContainEqual({ type: "player_damaged", damage: 25, integrityRemaining: 75, source: "pit" });
+    expect(pit.events.some((e) => e.type === "defeat")).toBe(false);
+    expect(pit.state.phase).toBe("running");
+    expect(pit.state.integrity).toBe(75);
+    expect([pit.state.player.x, pit.state.player.y]).toEqual([lastSafeX, lastSafeY]);
+    expect([pit.state.player.vx, pit.state.player.vy]).toEqual([0, 0]);
+    expect(pit.state.player.invulnRemainingMs).toBe(1200);
+
+    const after = stepActionSimulation(pit.state, 200).state;
+    expect(after.phase).toBe("running");
+    expect(after.player.grounded).toBe(true);
+    expect(after.player.y).toBe(540 - 44);
+
+    const custom = makeSampleActionBlueprint();
+    custom.physics.pitFallDamage = 0;
+    const c = startSettled(custom);
+    c.player.y = custom.physics.worldHeight + 40;
+    const free = stepActionSimulation(c, 16);
+    expect(free.state.integrity).toBe(100);
+    expect(free.state.phase).toBe("running");
+  });
+
+  it("ends the run with pit_fall when the pit damage exhausts SLA", () => {
+    const bp = makeSampleActionBlueprint();
+    const s = startSettled(bp);
+    s.integrity = 25;
+    s.player.y = bp.physics.worldHeight + 40;
+    const pit = stepActionSimulation(s, 16);
+    expect(pit.events).toEqual([
+      { type: "player_damaged", damage: 25, integrityRemaining: 0, source: "pit" },
+      { type: "defeat", reason: "pit_fall" }
+    ]);
+    expect(pit.state.phase).toBe("defeat");
+    expect(pit.state.integrity).toBe(0);
+  });
+
+  it("stomps the boss from above with a safe bounce and still hurts on side contact", () => {
+    const bp = makeSampleActionBlueprint();
+    bp.physics.stompDamage = 40;
+    const s = startSettled(bp);
+    const boss = s.enemies.find((e) => e.behavior === "boss")!;
+    s.player.x = boss.x + 20;
+    s.player.y = boss.y - s.player.height - 6;
+    s.player.vy = 260;
+    s.player.grounded = false;
+    const res = stepActionSimulation(s, 48);
+    const hit = res.events.find((e) => e.type === "enemy_hit" && e.source === "stomp");
+    expect(hit).toMatchObject({ enemyId: boss.id, damage: 40 - 5 });
+    expect(res.events.some((e) => e.type === "player_damaged")).toBe(false);
+    expect(res.state.integrity).toBe(100);
+    expect(res.state.player.vy).toBeLessThan(0);
+    const after = stepActionSimulation(res.state, 160);
+    expect(after.events.some((e) => e.type === "player_damaged")).toBe(false);
+
+    const side = startSettled(bp);
+    const sideBoss = side.enemies.find((e) => e.behavior === "boss")!;
+    side.player.x = sideBoss.x - 10;
+    side.player.y = sideBoss.y + 20;
+    side.player.vy = 0;
+    const hurt = stepActionSimulation(side, 16);
+    expect(hurt.events.some((e) => e.type === "player_damaged" && e.source === sideBoss.id)).toBe(true);
+  });
+
+  it("enters boss phase two at half HP: faster pursuit and a three-bolt fan", () => {
+    const fire = (hpRatio: number) => {
+      const s = startSettled(makeSampleActionBlueprint());
+      const boss = s.enemies.find((e) => e.behavior === "boss")!;
+      s.player.x = boss.x - 300;
+      s.player.y = 540 - 44;
+      boss.engaged = true;
+      boss.attackCooldownMs = 0;
+      boss.hp = boss.maxHp * hpRatio;
+      const next = stepActionSimulation(s, 16).state;
+      return { bolts: enemyBolts(next), boss: next.enemies.find((e) => e.behavior === "boss")! };
+    };
+    const one = fire(1);
+    expect(one.bolts).toHaveLength(1);
+    expect(Math.abs(one.boss.vx)).toBeCloseTo(110);
+    const two = fire(0.5);
+    expect(two.bolts).toHaveLength(3);
+    expect(Math.abs(two.boss.vx)).toBeCloseTo(110 * 1.28);
+    const mid = two.bolts[1]!;
+    const relative = two.bolts.map((b) => Math.atan2(mid.vx * b.vy - mid.vy * b.vx, mid.vx * b.vx + mid.vy * b.vy));
+    expect(relative[0]).toBeCloseTo(-0.25);
+    expect(relative[1]).toBeCloseTo(0);
+    expect(relative[2]).toBeCloseTo(0.25);
+    expect(Math.sign(mid.vx)).toBe(-1);
+  });
+
+  it("charges turrets for 350ms before firing and cancels the charge out of range", () => {
+    const bp = makeSampleActionBlueprint();
+    bp.enemies = [{ id: "e-turret", enemyTypeId: "turret", x: 600, y: 500 }];
+    const s = startSettled(bp);
+    const turret = s.enemies[0]!;
+    expect(turret.windupRemainingMs).toBe(0);
+    turret.attackCooldownMs = 0;
+    s.player.x = 400;
+    s.player.y = 540 - 44;
+
+    let state = stepActionSimulation(s, 16).state;
+    expect(state.enemies[0]!.windupRemainingMs).toBe(TURRET_WINDUP_MS);
+    expect(enemyBolts(state)).toHaveLength(0);
+    state = stepActionSimulation(state, 320).state;
+    expect(state.enemies[0]!.windupRemainingMs).toBe(30);
+    expect(enemyBolts(state)).toHaveLength(0);
+    state = stepActionSimulation(state, 32).state;
+    expect(state.enemies[0]!.windupRemainingMs).toBe(0);
+    expect(enemyBolts(state)).toHaveLength(1);
+    expect(state.enemies[0]!.attackCooldownMs).toBeGreaterThan(1800);
+
+    const away = startSettled(bp);
+    away.enemies[0]!.windupRemainingMs = 200;
+    away.player.x = 1100;
+    away.player.y = 540 - 44;
+    const cancelled = stepActionSimulation(away, 16).state;
+    expect(cancelled.enemies[0]!.windupRemainingMs).toBe(0);
+    expect(enemyBolts(cancelled)).toHaveLength(0);
+  });
+
+  it("applies optional fall, apex-hang, and jump-cut gravity scales with backward-compatible defaults", () => {
+    const vyAfter = (mutate: (bp: ActionWorldBlueprint) => void, vy: number, jumpHeld: boolean) => {
+      const bp = makeSampleActionBlueprint();
+      mutate(bp);
+      let s = applyActionCommand(createActionSimulation(bp), { type: "START_RUN" }).state;
+      s = applyActionCommand(s, { type: "SET_INPUT", input: { left: false, right: false, jumpPressed: false, jumpHeld } }).state;
+      s.player.y = 100;
+      s.player.vy = vy;
+      s.player.grounded = false;
+      return stepActionSimulation(s, 16).state.player.vy;
+    };
+    const g = 1400 * 0.016;
+    expect(vyAfter(() => undefined, 10, false)).toBeCloseTo(10 + g);
+    expect(vyAfter((bp) => (bp.physics.fallGravityScale = 2), 10, false)).toBeCloseTo(10 + 2 * g);
+    expect(vyAfter((bp) => (bp.physics.apexHangThreshold = 50), 10, false)).toBeCloseTo(10 + 0.6 * g);
+    expect(vyAfter((bp) => (bp.physics.apexHangThreshold = 50), -10, true)).toBeCloseTo(-10 + 0.6 * g);
+    expect(vyAfter(() => undefined, -200, false)).toBeCloseTo(-200 + 1.55 * g);
+    expect(vyAfter((bp) => (bp.physics.jumpCutGravityScale = 3), -200, false)).toBeCloseTo(-200 + 3 * g);
+    expect(vyAfter((bp) => (bp.physics.apexHangThreshold = 500), -200, false)).toBeCloseTo(-200 + 1.55 * g);
+  });
+
+  it("validates optional physics tuning bounds", () => {
+    const issuesFor = (field: string, value: unknown) => {
+      const bp = makeSampleActionBlueprint() as unknown as { physics: Record<string, unknown> };
+      bp.physics[field] = value;
+      return validateActionBlueprint(bp).issues;
+    };
+    const ok: [string, number][] = [
+      ["pitFallDamage", 0], ["pitFallDamage", 100], ["stompDamage", 1], ["jumpCutGravityScale", 1],
+      ["jumpCutGravityScale", 5], ["fallGravityScale", 0.5], ["fallGravityScale", 5], ["apexHangThreshold", 0]
+    ];
+    for (const [field, value] of ok) expect(issuesFor(field, value), `${field}=${value}`).toEqual([]);
+    const bad: [string, unknown][] = [
+      ["pitFallDamage", -1], ["pitFallDamage", Infinity], ["stompDamage", 0], ["stompDamage", "25"],
+      ["jumpCutGravityScale", 0.9], ["jumpCutGravityScale", 5.1], ["fallGravityScale", 0], ["fallGravityScale", 6],
+      ["apexHangThreshold", -0.1], ["apexHangThreshold", Number.NaN]
+    ];
+    for (const [field, value] of bad) {
+      expect(issuesFor(field, value), `${field}=${String(value)}`).toContainEqual(
+        expect.objectContaining({ code: "INVALID_PHYSICS_TUNING", path: `physics.${field}` })
+      );
+    }
   });
 });

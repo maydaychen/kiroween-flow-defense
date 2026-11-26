@@ -28,6 +28,16 @@ export interface NodeBlueprint {
   maxLevel: number;
   upgradeCostScale: number;
   upgradeDamageScale: number;
+  /** Optional range gained per level above 1 (cells, `>= 0`). */
+  upgradeRangeBonus?: number;
+  /** Optional per-level multiplier on `fireIntervalMs` (`(0, 1]`). */
+  upgradeIntervalScale?: number;
+}
+
+/** Spawns `count` threats of `threatTypeId` where the parent threat is eliminated. */
+export interface SpawnOnDeathSpec {
+  threatTypeId: string;
+  count: number;
 }
 
 /** Static blueprint specification for an incoming threat or traffic anomaly. */
@@ -41,6 +51,7 @@ export interface ThreatBlueprint {
   armor: number;
   weakTag?: string;
   resistTag?: string;
+  spawnOnDeath?: SpawnOnDeathSpec;
 }
 
 /** Scheduled spawn batch within a single wave. */
@@ -139,7 +150,16 @@ export type SimulationEvent =
       damageTag: string;
       splashRadius?: number;
     }
-  | { type: "threat_eliminated"; threatId: string; blueprintId: string; reward: number; byNodeId: string }
+  | {
+      type: "threat_eliminated";
+      threatId: string;
+      blueprintId: string;
+      reward: number;
+      byNodeId: string;
+      /** Continuous cell-space position where the threat fell. */
+      x?: number;
+      y?: number;
+    }
   | { type: "threat_leaked"; threatId: string; blueprintId: string; integrityLoss: number }
   | { type: "wave_cleared"; waveNumber: number; bonus: number }
   | { type: "victory"; totalWaves: number }
@@ -161,6 +181,16 @@ export interface SimulationState {
   expandedRoutes: GridPoint[][];
   occupiedCells: ReadonlySet<string>;
 }
+
+/** Structured reason attached to every rejected `applyCommand` / `applyActionCommand` call. */
+export type RejectionCode =
+  | "INVALID_PHASE"
+  | "INSUFFICIENT_BUDGET"
+  | "ON_COOLDOWN"
+  | "MAX_LEVEL"
+  | "CELL_OCCUPIED"
+  | "UNKNOWN_ENTITY"
+  | "INVALID_COMMAND";
 
 export interface ValidationIssue {
   code: string;

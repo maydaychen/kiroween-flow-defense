@@ -162,18 +162,59 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
 
 .intel-bar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  min-height: 36px;
-  padding: 5px 12px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 12px 6px;
   background: var(--bg-surface);
   border-top: 1px solid var(--border-telemetry);
   font-family: var(--font-telemetry);
   font-size: 11px;
-  max-height: 76px;
+  max-height: 92px;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+/* 3600px corridor progress: player, boss, and Origin Core markers. */
+.corridor { padding: 3px 0 2px; }
+.corridor-track {
+  position: relative;
+  height: 6px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-telemetry);
+  border-radius: var(--radius-sm);
+}
+.corridor-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: rgba(34, 211, 238, 0.28);
+}
+.corridor-tick {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--border-telemetry);
+}
+.mk {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--bg-canvas);
+}
+.mk[hidden] { display: none; }
+.mk-player { background: var(--accent-healthy); border-radius: 50%; box-shadow: 0 0 6px rgba(34, 211, 238, 0.8); z-index: 3; }
+.mk-boss { background: var(--danger-sla); border-radius: var(--radius-sm); z-index: 2; }
+.mk-goal { background: var(--accent-waf); transform: translate(-50%, -50%) rotate(45deg); z-index: 1; }
+
+.intel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 26px;
 }
 
 .intel-head { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -185,9 +226,41 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
   color: var(--accent-healthy);
   border: 1px solid rgba(34, 211, 238, 0.38);
 }
-.intel-tag.active { background: rgba(244, 63, 94, 0.18); color: #fda4af; border-color: rgba(244, 63, 94, 0.45); }
+.intel-tag.active { background: rgba(236, 72, 153, 0.18); color: #f9a8d4; border-color: rgba(236, 72, 153, 0.45); }
 .intel-title { color: var(--text-muted); font-weight: 600; }
 
+/* Fixed boss meter: only the fill width and texts change per frame. */
+.boss-meter {
+  display: inline-grid;
+  grid-template-columns: auto auto minmax(90px, 160px) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border: 1px solid rgba(236, 72, 153, 0.45);
+  border-radius: var(--radius-md);
+  background: rgba(236, 72, 153, 0.08);
+  white-space: nowrap;
+}
+.boss-meter[hidden] { display: none; }
+.boss-name { font-weight: 700; color: #f9a8d4; }
+.boss-phase { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: var(--text-muted); }
+.boss-track {
+  height: 6px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-telemetry);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.boss-fill { height: 100%; width: 100%; background: var(--danger-sla); transition: width 0.12s linear; }
+.boss-hp { font-size: 11px; color: var(--text-phosphor); }
+.boss-meter[data-phase="engaged"] .boss-phase { color: var(--accent-waf); }
+.boss-meter[data-phase="surge"] { border-color: var(--danger-sla); box-shadow: inset 0 0 0 1px rgba(236, 72, 153, 0.35); }
+.boss-meter[data-phase="surge"] .boss-phase { color: var(--danger-sla); }
+.boss-meter[data-phase="surge"] .boss-fill { background: linear-gradient(90deg, var(--danger-sla), var(--accent-waf)); }
+.boss-meter[data-phase="mitigated"] { border-color: rgba(34, 211, 238, 0.45); background: rgba(34, 211, 238, 0.06); }
+.boss-meter[data-phase="mitigated"] .boss-phase { color: var(--accent-healthy); }
+
+.intel-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .intel-chip {
   display: inline-flex;
   align-items: center;
@@ -197,7 +270,9 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
   background: var(--bg-elevated);
   border: 1px solid var(--border-telemetry);
   white-space: nowrap;
+  opacity: 0.55;
 }
+.intel-chip.here { opacity: 1; border-color: rgba(34, 211, 238, 0.5); }
 .intel-icon { width: 20px; height: 20px; object-fit: contain; display: block; }
 .intel-name { font-weight: 600; color: var(--text-phosphor); }
 .intel-weak { color: var(--accent-healthy); }
@@ -282,6 +357,19 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
 
 .skill-card:hover { border-color: rgba(34, 211, 238, 0.65); }
 .skill-card.on-cd { opacity: 0.72; }
+
+/* Cooldown tap: short horizontal shake instead of a red Syslog line or Toast. */
+@keyframes cd-nudge {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  45% { transform: translateX(4px); }
+  70% { transform: translateX(-2px); }
+  85% { transform: translateX(2px); }
+}
+.skill-card.cd-nudge { animation: cd-nudge 220ms ease-out; border-color: rgba(236, 72, 153, 0.6); }
+@media (prefers-reduced-motion: reduce) {
+  .skill-card.cd-nudge { animation: none; }
+}
 .skill-card.tier-2 { border-color: rgba(34, 211, 238, 0.78); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.25); }
 .skill-card.tier-3 { border-color: rgba(245, 200, 76, 0.88); box-shadow: inset 0 0 0 1px rgba(245, 200, 76, 0.35); }
 
@@ -458,6 +546,20 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
   letter-spacing: 0.08em;
   line-height: 1.15;
 }
+
+.best-badge {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 3px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-waf);
+  color: var(--bg-canvas);
+  font-family: var(--font-telemetry);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.best-badge[hidden] { display: none; }
 
 .postmortem-status {
   margin: 0 0 var(--space-md);

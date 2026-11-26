@@ -43,16 +43,16 @@ DDoS Bastion is a `side-scroll-2d` action platformer: the hero runs a `3600x640`
 | 4 | Land on a Bot Scraper from above | `STOMP! -<n>` shows, the hero bounces, and a double-jump is available again after the bounce. | |
 | 5 | Walk into an anomaly from the side | `SLA %` drops, the border flashes for about 600 ms, the hero is knocked back and blinks while briefly invulnerable, and a `[BREACH]` Syslog line is added. | |
 | 6 | Press `1` to `4` | `CDN` dashes forward with a shield, `LIM` emits a slow nova ring, `WAF` fires a pierce beam whose streak length matches the skill range, and `POOL` launches homing drones that fly from the hero to targets. Each card shows its cooldown sweep. | |
-| 7 | Press a skill key again while it is cooling down | The cast is refused, and the toast shows the Kernel reason (or "Runbook rejected that action.") for about 3 seconds. | |
+| 7 | Press a skill key again while it is cooling down | The cast is refused. Only the skill card shakes and a short cooldown pulse plays. No Syslog line is added and no 3-second toast appears. | |
 | 8 | Hit an enemy with its weak or resisted tag | `WEAK! -<n>` or `RESIST -<n>` shows above the enemy. | |
 | 9 | Collect pickups | Compute rises by the pickup value, healing pickups restore `SLA %`, and a `+<value>` popup shows. | |
 | 10 | Press `Shift+1` (or click `UP <cost>`) with enough Compute | The skill rises from `Lv.1` to `Lv.2`, Compute drops by the shown cost, the card sprite evolves, an upgrade burst plays, and a `[SCALE]` Syslog line is added. At `Lv.3` the button reads `MAX`. | |
 | 11 | Hold `Shift+1` or `1` down for 2 seconds | Only one upgrade or cast happens. Key auto-repeat does not upgrade again or add more Syslog lines. | |
 | 12 | Click `HALT`, then press `1` to `4` | Motion freezes, and no skill casts or deals damage while halted. Click `1x` and casts work again. | |
-| 13 | Switch speed to `2x` | Motion doubles. | |
+| 13 | Click `1x` and `HALT`, then press `P` and `Esc` during a run | Only `1x` and `HALT` speed buttons exist. `HALT` freezes motion and `1x` resumes it. `P` or `Esc` toggles between halted and running at `1x`; holding the key does not toggle repeatedly. | |
 | 14 | Reach Zone 03 (`ORIGIN CORE ARENA`) | The banner reads `ALERT // SYN TSUNAMI BOSS ENGAGED`, the SYN Flood Tsunami gets a boss HP bar, and it fires bolts. Touching the Origin Core goal while the boss is alive does not end the run. | |
 | 15 | Drop SLA % to 30% or lower | The SLA border pulses about once per second. | |
-| 16 | Fall into a pit | The run ends with `SLA BREACHED`, and Syslog reports the fall into the rack abyss. | |
+| 16 | Fall into a pit | With SLA above 25%, SLA drops by 25 and the hero respawns on the last platform it stood on, blinking for about 1.2 s. A fall that empties SLA ends the run with `SLA BREACHED`, and Syslog reports the fall into the rack abyss. | |
 | 17 | Defeat the boss, then touch the Origin Core goal | The Run_Overlay shows `INCIDENT RESOLVED` with the 3 AM SRE Postmortem: INC-ID, score, SLA, boss status, anomalies mitigated, incident duration, Compute invested, and MVP Cloud Skill. | |
 | 18 | Die while holding `Space`, keep holding for a second, then release | The overlay stays open on the Postmortem. `RETRY INCIDENT` gets focus only after `Space` is released, and the release does not activate it. | |
 | 19 | Click `Copy Postmortem (.md)`, then `RETRY INCIDENT` | The button reads `Copied .md!` and the clipboard holds a Markdown table. Retry restarts the run at the spawn with starting Compute and SLA, and the overlay closes. | |

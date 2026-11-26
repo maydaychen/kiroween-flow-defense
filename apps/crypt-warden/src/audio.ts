@@ -16,6 +16,7 @@ import {
 } from "./audio-voices";
 import { buildBus } from "./audio-bus";
 import { createSampleBank, type SampleBankManifest } from "./audio-sampler";
+import { BOSS_THREAT_ID } from "./game";
 
 export { CRYPT_AUDIO, cellToPan };
 export type { AudioProfile, Synth };
@@ -50,6 +51,7 @@ const LEAK_PAN = 0.55;
 const DEFAULT_MAP_WIDTH = 14;
 const FADE_IN_S = 1.5;
 const FADE_OUT_S = 0.025;
+const BOSS_DUCK_MS = 1200;
 
 type AudioCtor = typeof AudioContext;
 
@@ -392,6 +394,8 @@ export function createAudio(profile: AudioProfile, blueprint?: WorldBlueprint, s
       } else if (e.type === "threat_leaked") {
         duck(750);
         if (!playSample("leaked", { pan: LEAK_PAN })) request(profile.leaked, { pan: LEAK_PAN });
+      } else if (e.type === "threat_spawned") {
+        if (e.blueprintId === BOSS_THREAT_ID) duck(BOSS_DUCK_MS); // Short dip so the Sovereign banner lands.
       } else if (e.type === "wave_cleared") {
         if (!playSample("cleared")) request(profile.cleared);
       } else if (e.type === "wave_started") {

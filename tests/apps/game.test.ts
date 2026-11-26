@@ -68,7 +68,9 @@ describe.each(loaded.map((l) => [l.entry.app.slug, l] as const))("%s game logic"
     expect(game.view.effects.popups.at(-1)).toMatchObject({ x: pos!.x, y: pos!.y, reward: 12 });
     game.ingest([{ type: "threat_eliminated", threatId: "never-seen", blueprintId: "x", reward: 5, byNodeId: "n" }]);
     expect(game.view.effects.popups).toHaveLength(1);
-    expect(game.view.feed.length).toBe(Math.min(50, before + 2));
+    // Kills are tallied per wave instead of one Chronicle line per undead.
+    expect(game.view.feed.length).toBe(before);
+    expect(game.view.tally).toMatchObject({ reward: 17 });
   });
 
   it("retry() resets every field", () => {
@@ -195,8 +197,10 @@ describe.each(loaded.map((l) => [l.entry.app.slug, l] as const))("%s game logic"
             expect(game.view.sim).toBe(sim);
             expect(game.view.buildId).toBe(buildId);
             expect(game.view.selectedNodeId).toBe(selectedNodeId);
-            const reason = expected.reason && expected.reason.length > 0 ? expected.reason : mod.VOCAB.rejected;
-            expect(game.view.feed.at(-1)?.text).toContain(reason);
+            const text = mod.rejectionText(o.cmd, expected.code, sim, blueprint.resources.budgetLabel);
+            expect(game.view.feed.at(-1)?.text).toBe(text);
+            expect(text).not.toMatch(/node-|threat-|'/);
+            expect(game.view.lastRejection).toBe(expected.code ?? null);
           }
         }
       }),
@@ -253,7 +257,8 @@ describe.each(loaded.map((l) => [l.entry.app.slug, l] as const))("%s game logic"
       rec("victory", { totalWaves: n }),
       rec("defeat", { waveNumber: n })
     );
-    const worthy = new Set(["wave_started", "node_placed", "node_upgraded", "node_sold", "threat_eliminated", "threat_leaked", "wave_cleared", "victory", "defeat"]);
+    // threat_eliminated is tallied into the wave_cleared / defeat summary line instead of its own line.
+    const worthy = new Set(["wave_started", "node_placed", "node_upgraded", "node_sold", "threat_leaked", "wave_cleared", "victory", "defeat"]);
     fc.assert(
       fc.property(fc.array(event, { minLength: 1, maxLength: 130 }), (events) => {
         const batch = mod.createGame(blueprint);
@@ -272,7 +277,7 @@ describe.each(loaded.map((l) => [l.entry.app.slug, l] as const))("%s game logic"
           const text = single.view.feed.at(-1)!.text;
           const key =
             "nodeId" in e ? (single.view.nodeNames.get(e.nodeId)?.name ?? e.nodeId)
-            : e.type === "threat_eliminated" || e.type === "threat_leaked" ? (blueprint.threatTypes.find((t) => t.id === e.blueprintId)?.name ?? e.blueprintId)
+            : e.type === "threat_leaked" ? (blueprint.threatTypes.find((t) => t.id === e.blueprintId)?.name ?? e.blueprintId)
             : e.type === "victory" ? String(e.totalWaves)
             : String("waveNumber" in e ? e.waveNumber : "");
           expect(text).toContain(key);

@@ -21,12 +21,17 @@ Extend `@kiroween/flow-defense-core` (the Kernel) with a second, domain-neutral 
 1. THE Kernel SHALL export `createActionSimulation`, `applyActionCommand`, `stepActionSimulation`, `validateActionBlueprint`, `getSkillUpgradeCost`, and `getSkillDamage`, and SHALL share `computeActualDamage` with `grid-flow`.
 2. THE Kernel SHALL accept the commands `START_RUN`, `SET_INPUT`, `CAST_SKILL`, `UPGRADE_SKILL`, and `JUMP_TO_BOSS`, where `JUMP_TO_BOSS` is a demo/showcase shortcut.
 3. WHEN `stepActionSimulation` advances time, THE Kernel SHALL use Substeps of at most `16 ms` with AABB collisions, coyote time, jump buffer, and `maxJumps` multi-jump.
-4. WHEN the Hero lands on a non-boss enemy from above, THE Kernel SHALL apply `stomp` damage, bounce the Hero, and reset `jumpsUsed` to `0`.
+4. WHEN the Hero lands on an enemy from above (bosses included), THE Kernel SHALL apply `physics.stompDamage ?? 25` `stomp` damage, bounce the Hero clear of the enemy without contact damage, and reset `jumpsUsed` to `0`.
 5. WHILE a boss enemy is alive, THE Kernel SHALL NOT grant victory on goal contact.
-6. WHEN the Hero falls below the world, THE Kernel SHALL emit `player_damaged` with the integrity actually lost, then `defeat` with reason `pit_fall`.
+6. WHEN the Hero falls below `worldHeight + 32`, THE Kernel SHALL deduct `min(integrity, physics.pitFallDamage ?? 25)` and emit `player_damaged` with the integrity actually lost; IF integrity remains, THEN THE Kernel SHALL respawn the Hero at `(lastSafeX, lastSafeY)` with zero velocity and `1200 ms` invulnerability; IF integrity reaches `0`, THEN THE Kernel SHALL set `phase = "defeat"` and emit `defeat` with reason `pit_fall`.
 7. WHEN the spawn rests exactly on a platform top, THE Kernel SHALL create the Hero grounded so the first step emits no `player_landed`.
 8. WHEN a non-boss enemy falls below `worldHeight`, THE Kernel SHALL remove it.
 9. THE Kernel SHALL contain no DOM, Canvas, audio, or domain words, and every `src/*.ts` file SHALL stay at most 250 lines.
+10. WHILE the Hero is grounded on a platform, THE Kernel SHALL record `lastSafeX` / `lastSafeY` inset `24 px` from both platform edges, or centered when the platform is too narrow.
+11. WHEN a boss drops to `hp <= maxHp * 0.5`, THE Kernel SHALL move it `1.28x` faster and fire a three-bolt fan per attack.
+12. WHEN a turret has the Hero in range and a clear cooldown, THE Kernel SHALL charge for `350 ms` (`windupRemainingMs`) before firing, and SHALL cancel the charge when the Hero leaves range.
+13. THE Kernel SHALL apply the optional `jumpCutGravityScale` (default `1.55`), `fallGravityScale` (default `1`), and `apexHangThreshold` (default `0`, gravity `x0.6` below it) physics fields.
+14. WHEN `applyActionCommand` rejects a command, THE Kernel SHALL keep the text `reason` and add a `code` from `RejectionCode`.
 
 ### Requirement 2: Action_Blueprint validation
 
@@ -37,6 +42,7 @@ Extend `@kiroween/flow-defense-core` (the Kernel) with a second, domain-neutral 
 3. THE Kernel SHALL reject `enemies[i]` and `pickups[i]` positions outside `[0, worldWidth] x [0, worldHeight]`.
 4. THE Kernel SHALL reject `weakTag` or `resistTag` values that are set but are not non-empty strings.
 5. THE Kernel SHALL reject `maxFallSpeed` when `maxFallSpeed * 0.016 >= 44 + minPlatformHeight`.
+7. THE Kernel SHALL reject optional physics tuning outside `pitFallDamage >= 0`, `stompDamage > 0`, `jumpCutGravityScale in [1, 5]`, `fallGravityScale in (0, 5]`, or `apexHangThreshold >= 0` with `INVALID_PHYSICS_TUNING` at `physics.<field>`, and THE Power SHALL report the same issue paths.
 6. THE Power's `validate_world_blueprint` SHALL return the same `valid` boolean as the Kernel for every Action_Blueprint.
 
 ### Requirement 3: Playable DDoS Bastion platformer

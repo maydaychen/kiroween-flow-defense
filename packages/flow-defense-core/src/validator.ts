@@ -47,6 +47,15 @@ function validateNodeTypes(rawNodes: unknown, issues: ValidationIssue[]): Set<st
     if (node.splashRadius !== undefined && (!isFiniteNumber(node.splashRadius) || node.splashRadius < 0)) {
       pushIssue(issues, "INVALID_SPLASH_RADIUS", `${path}.splashRadius`, "splashRadius must be >= 0.");
     }
+    if (node.upgradeRangeBonus !== undefined && (!isFiniteNumber(node.upgradeRangeBonus) || node.upgradeRangeBonus < 0)) {
+      pushIssue(issues, "INVALID_UPGRADE_RANGE_BONUS", `${path}.upgradeRangeBonus`, "upgradeRangeBonus must be a finite number >= 0.");
+    }
+    if (
+      node.upgradeIntervalScale !== undefined &&
+      (!isFiniteNumber(node.upgradeIntervalScale) || node.upgradeIntervalScale <= 0 || node.upgradeIntervalScale > 1)
+    ) {
+      pushIssue(issues, "INVALID_UPGRADE_INTERVAL_SCALE", `${path}.upgradeIntervalScale`, "upgradeIntervalScale must be in (0, 1].");
+    }
   });
 
   return ids;
@@ -81,7 +90,39 @@ function validateThreatTypes(rawThreats: unknown, issues: ValidationIssue[]): Se
     }
   });
 
+  validateSpawnOnDeath(rawThreats, ids, issues);
   return ids;
+}
+
+/** Checks `spawnOnDeath` count (1..6), target id, and rejects any reference chain that loops back on itself. */
+function validateSpawnOnDeath(rawThreats: unknown[], threatIds: ReadonlySet<string>, issues: ValidationIssue[]): void {
+  const edges = new Map<string, string>();
+  rawThreats.forEach((threat, idx) => {
+    if (!isRecord(threat) || threat.spawnOnDeath === undefined) return;
+    const path = `threatTypes[${idx}].spawnOnDeath`;
+    const spec = threat.spawnOnDeath;
+    if (!isRecord(spec) || !isNonEmptyString(spec.threatTypeId) || !isIntInRange(spec.count, 1, 6)) {
+      pushIssue(issues, "INVALID_SPAWN_ON_DEATH", path, "spawnOnDeath must define threatTypeId and integer count in 1..6.");
+      return;
+    }
+    if (!threatIds.has(spec.threatTypeId)) {
+      pushIssue(issues, "UNKNOWN_SPAWN_ON_DEATH_THREAT", `${path}.threatTypeId`, `Unknown threatTypeId '${spec.threatTypeId}'.`);
+      return;
+    }
+    if (isNonEmptyString(threat.id) && !edges.has(threat.id)) edges.set(threat.id, spec.threatTypeId);
+  });
+  rawThreats.forEach((threat, idx) => {
+    if (!isRecord(threat) || !isNonEmptyString(threat.id) || !edges.has(threat.id)) return;
+    const seen = new Set<string>();
+    let cursor: string | undefined = edges.get(threat.id);
+    while (cursor !== undefined && !seen.has(cursor) && cursor !== threat.id) {
+      seen.add(cursor);
+      cursor = edges.get(cursor);
+    }
+    if (cursor === threat.id) {
+      pushIssue(issues, "SPAWN_ON_DEATH_CYCLE", `threatTypes[${idx}].spawnOnDeath`, `spawnOnDeath chain from '${threat.id}' loops back to itself.`);
+    }
+  });
 }
 
 function validateWaves(

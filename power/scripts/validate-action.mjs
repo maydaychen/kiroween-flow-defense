@@ -59,9 +59,30 @@ function validatePhysics(phys, push) {
       "physics requires positive dimensions/gravity/speeds, negative jumpVelocity, and maxJumps in [1, 5]."
     );
   }
+  validatePhysicsTuning(phys, push);
   return isFiniteNum(phys.worldWidth) && isFiniteNum(phys.worldHeight)
     ? { worldWidth: phys.worldWidth, worldHeight: phys.worldHeight }
     : null;
+}
+
+/** Optional jump/stomp/pit tuning mirrored from the kernel: [field, min, min exclusive?, inclusive max]. */
+const PHYSICS_TUNING_BOUNDS = [
+  ["pitFallDamage", 0, false, Infinity],
+  ["stompDamage", 0, true, Infinity],
+  ["jumpCutGravityScale", 1, false, 5],
+  ["fallGravityScale", 0, true, 5],
+  ["apexHangThreshold", 0, false, Infinity]
+];
+
+function validatePhysicsTuning(phys, push) {
+  for (const [field, min, exclusiveMin, max] of PHYSICS_TUNING_BOUNDS) {
+    const value = phys[field];
+    if (value === undefined) continue;
+    if (!isFiniteNum(value) || value < min || (exclusiveMin && value === min) || value > max) {
+      const range = `${exclusiveMin ? "(" : "["}${min}, ${max === Infinity ? "Infinity)" : `${max}]`}`;
+      push("INVALID_PHYSICS_TUNING", `physics.${field}`, `physics.${field} must be a finite number in ${range}.`);
+    }
+  }
 }
 
 /** Spawn must fit the player hitbox inside the world, not overlap solid platforms, and stand above some in-world ground. */

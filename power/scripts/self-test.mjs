@@ -28,6 +28,8 @@ const PLUGIN_ALLOWED_KEYS = new Set([
 
 const ACTION_TEMPLATE_PATH = path.join(powerRoot, "skills", "summon-defense-app", "templates", "action-blueprint.template.json");
 const ACTION_BLUEPRINT_FIXTURE = JSON.parse(fs.readFileSync(ACTION_TEMPLATE_PATH, "utf-8"));
+const GRID_TEMPLATE_PATH = path.join(powerRoot, "skills", "summon-defense-app", "templates", "blueprint.template.json");
+const GRID_BLUEPRINT_FIXTURE = JSON.parse(fs.readFileSync(GRID_TEMPLATE_PATH, "utf-8"));
 
 function assertManifestValid() {
   const pluginPath = path.join(powerRoot, "plugin.json");
@@ -192,9 +194,18 @@ async function testMcpServer() {
   badWeakTag.enemyTypes[0].weakTag = 99;
   const badEnemyX = structuredClone(ACTION_BLUEPRINT_FIXTURE);
   badEnemyX.enemies[0].x = 99999;
+  const badFallScale = structuredClone(ACTION_BLUEPRINT_FIXTURE);
+  badFallScale.physics.fallGravityScale = 0;
+  const spawnCycle = structuredClone(GRID_BLUEPRINT_FIXTURE);
+  spawnCycle.threatTypes[0].spawnOnDeath = { threatTypeId: spawnCycle.threatTypes[0].id, count: 2 };
+  const badIntervalScale = structuredClone(GRID_BLUEPRINT_FIXTURE);
+  badIntervalScale.nodeTypes[0].upgradeIntervalScale = 1.5;
   const semanticCases = [
     [badWeakTag, "INVALID_WEAK_TAG", "enemyTypes[0].weakTag"],
-    [badEnemyX, "ENEMY_OUT_OF_BOUNDS", "enemies[0]"]
+    [badEnemyX, "ENEMY_OUT_OF_BOUNDS", "enemies[0]"],
+    [badFallScale, "INVALID_PHYSICS_TUNING", "physics.fallGravityScale"],
+    [spawnCycle, "SPAWN_ON_DEATH_CYCLE", "threatTypes[0].spawnOnDeath"],
+    [badIntervalScale, "INVALID_UPGRADE_INTERVAL_SCALE", "nodeTypes[0].upgradeIntervalScale"]
   ];
   let rpcId = 100;
   for (const [blueprint, code, issuePath] of semanticCases) {

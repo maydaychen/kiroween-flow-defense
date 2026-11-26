@@ -28,6 +28,7 @@ An open-source **Kiroween 2026 (`Skeleton Crew`)** submission pairing a determin
 pnpm install
 pnpm check         # Typecheck + core/app/power tests + dual-mode blueprint validation + builds
 pnpm build:site    # Build both apps and assemble dist-site/ (portal + ./crypt-warden/ + ./ddos-bastion/)
+                   # Set SITE_ORIGIN (or PUBLIC_BASE_URL) to your real publish base to emit absolute og:image / twitter:image URLs
 pnpm preview:site  # Launch unified Showcase Portal at http://localhost:4175
 ```
 

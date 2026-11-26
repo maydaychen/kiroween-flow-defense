@@ -32,7 +32,28 @@ function validatePhysics(raw: unknown, issues: ValidationIssue[]): WorldDims | n
   ) {
     pushIssue(issues, "INVALID_PHYSICS_STATS", "physics", "physics stats out of range.");
   }
+  validatePhysicsTuning(raw, issues);
   return isFiniteNumber(raw.worldWidth) && isFiniteNumber(raw.worldHeight) ? { worldWidth: raw.worldWidth, worldHeight: raw.worldHeight } : null;
+}
+
+/** Optional jump/stomp/pit tuning: [field, inclusive min, min exclusive?, inclusive max]. */
+const PHYSICS_TUNING_BOUNDS: readonly [string, number, boolean, number][] = [
+  ["pitFallDamage", 0, false, Infinity],
+  ["stompDamage", 0, true, Infinity],
+  ["jumpCutGravityScale", 1, false, 5],
+  ["fallGravityScale", 0, true, 5],
+  ["apexHangThreshold", 0, false, Infinity]
+];
+
+function validatePhysicsTuning(raw: Record<string, unknown>, issues: ValidationIssue[]): void {
+  for (const [field, min, exclusiveMin, max] of PHYSICS_TUNING_BOUNDS) {
+    const value = raw[field];
+    if (value === undefined) continue;
+    if (!isFiniteNumber(value) || value < min || (exclusiveMin && value === min) || value > max) {
+      const range = `${exclusiveMin ? "(" : "["}${min}, ${max === Infinity ? "Infinity)" : `${max}]`}`;
+      pushIssue(issues, "INVALID_PHYSICS_TUNING", `physics.${field}`, `physics.${field} must be a finite number in ${range}.`);
+    }
+  }
 }
 
 /** Spawn must fit the player hitbox inside the world, not overlap solid platforms, and stand above some in-world ground. */

@@ -1,4 +1,4 @@
-import type { ActionGame } from "./game";
+import type { ActionGame, Speed } from "./game";
 
 /** Grace window after the Run_Overlay opens during which Retry ignores activation. */
 export const RETRY_GUARD_MS = 350;
@@ -76,4 +76,30 @@ export function createRetryGuard(guardMs = RETRY_GUARD_MS): RetryGuard {
       return true;
     }
   };
+}
+
+/** True for a `?demo=boss` deep link (case-insensitive value). */
+export function isBossDemoLaunch(search: string): boolean {
+  try {
+    return (new URLSearchParams(search).get("demo") ?? "").trim().toLowerCase() === "boss";
+  } catch {
+    return false;
+  }
+}
+
+/** `KeyP` / `Escape` toggle HALT; any running speed pauses and HALT resumes at 1x. */
+export function togglePauseSpeed(current: Speed): Speed {
+  return current === "pause" ? "1x" : "pause";
+}
+
+/**
+ * Whether a key should toggle HALT: `P` or `Escape` without modifiers or auto-repeat,
+ * only while neither the Blueprint Lab nor the Run_Overlay is open.
+ */
+export function isPauseKey(
+  e: Pick<KeyboardEvent, "code" | "key" | "repeat" | "ctrlKey" | "metaKey" | "altKey">,
+  ctx: { studioOpen: boolean; overlayOpen: boolean }
+): boolean {
+  if (ctx.studioOpen || ctx.overlayOpen || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false;
+  return e.code === "KeyP" || e.code === "Escape" || e.key === "Escape";
 }

@@ -18,7 +18,12 @@
     "maxFallSpeed": 780,
     "coyoteMs": 110,
     "jumpBufferMs": 120,
-    "maxJumps": 2
+    "maxJumps": 2,
+    "stompDamage": 46,
+    "pitFallDamage": 25,
+    "jumpCutGravityScale": 2.3,
+    "fallGravityScale": 1.35,
+    "apexHangThreshold": 60
   },
   "spawn": { "x": 80, "y": 496 },
   "goal": { "x": 3440, "y": 436, "width": 84, "height": 104 },
@@ -146,7 +151,7 @@
       "id": "syn_tsunami",
       "name": "SYN Flood Tsunami",
       "behavior": "boss",
-      "maxHp": 560,
+      "maxHp": 1150,
       "speed": 105,
       "contactDamage": 22,
       "reward": 160,

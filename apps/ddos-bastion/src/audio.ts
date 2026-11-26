@@ -24,6 +24,8 @@ export interface AudioEngine {
   unlock(): void;
   beginFrame(): void;
   handle(events: readonly ActionEvent[], cameraX?: number, viewWidth?: number): void;
+  /** Short low pulse for a skill tapped during cooldown (replaces the old red Syslog/Toast). */
+  cooldownDenied(): void;
   setMuted(muted: boolean): void;
   resetRun(): void;
   close(): void;
@@ -34,6 +36,7 @@ const MASTER_LEVEL = 0.58;
 const MAX_FIRED_PER_FRAME = 8;
 const MAX_ELIMINATED_PER_FRAME = 2;
 const ELIMINATED_MIN_GAP_MS = 70;
+const DENIED_MIN_GAP_MS = 90;
 const PAN_LIMIT = 0.65;
 const DEFAULT_WORLD_WIDTH = 3600;
 const FADE_IN_S = 1.5;
@@ -71,6 +74,7 @@ export function createAudio(profile: AudioProfile, blueprint?: ActionWorldBluepr
   let eliminatedThisFrame = 0;
   let eliminatedStep = 0;
   let lastEliminatedMs = -Infinity;
+  let lastDeniedMs = -Infinity;
 
   function nowMs(): number {
     return typeof performance !== "undefined" ? performance.now() : (ctx?.currentTime ?? 0) * 1000;
@@ -356,7 +360,10 @@ export function createAudio(profile: AudioProfile, blueprint?: ActionWorldBluepr
           break;
         }
         case "enemy_hit":
-          if (firedThisFrame < MAX_FIRED_PER_FRAME && active < profile.voiceCap) {
+          if (e.source === "stomp") {
+            // The stomp spring is a deliberate player beat, so it bypasses the per-frame hit budget.
+            if (active < profile.voiceCap) request(profile.stomp, { pan: panForX(e.x, cameraX, viewWidth), jitter: 0.03 });
+          } else if (firedThisFrame < MAX_FIRED_PER_FRAME && active < profile.voiceCap) {
             firedThisFrame += 1;
             request(profile.hit, { pan: panForX(e.x, cameraX, viewWidth), jitter: 0.07 });
           }
@@ -433,6 +440,13 @@ export function createAudio(profile: AudioProfile, blueprint?: ActionWorldBluepr
       syncAmbience();
     },
     handle,
+    cooldownDenied(): void {
+      if (!ready()) return;
+      const t = nowMs();
+      if (t - lastDeniedMs < DENIED_MIN_GAP_MS) return;
+      lastDeniedMs = t;
+      request(profile.denied);
+    },
     setMuted,
     resetRun,
     close,

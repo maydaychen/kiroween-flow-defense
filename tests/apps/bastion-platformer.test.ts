@@ -117,6 +117,16 @@ describe("DDoS Bastion platformer gameplay & skills", () => {
       player: { ...loseGame.view.sim.player, y: bp.physics.worldHeight + 64 }
     };
     loseGame.tick(16);
+    // A pit fall with full SLA costs pitFallDamage (default 25) and respawns at the last safe point.
+    expect(loseGame.view.sim.phase).toBe("running");
+    expect(loseGame.view.sim.integrity).toBe(bp.resources.maxIntegrity - (bp.physics.pitFallDamage ?? 25));
+
+    loseGame.view.sim = {
+      ...loseGame.view.sim,
+      integrity: 10,
+      player: { ...loseGame.view.sim.player, y: bp.physics.worldHeight + 64 }
+    };
+    loseGame.tick(16);
     expect(loseGame.view.sim.phase).toBe("defeat");
   });
 

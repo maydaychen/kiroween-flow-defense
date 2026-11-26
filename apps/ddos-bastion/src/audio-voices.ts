@@ -85,6 +85,10 @@ export interface AudioProfile {
   sold: Voice;
   jumped: Voice;
   hit: Voice;
+  /** Head-stomp bounce: a rising spring, distinct from the noise-burst skill hit. */
+  stomp: Voice;
+  /** Short low pulse when a skill is tapped during cooldown. */
+  denied: Voice;
   eliminated(s: Synth, step: number): void;
   victory: Voice;
   defeat: Voice;
@@ -186,6 +190,14 @@ export const BASTION_AUDIO: AudioProfile = {
   },
   hit(s) {
     s.noise({ color: "white", type: "bandpass", f0: 2400, q: 3, durMs: 36, gain: 0.11, attackMs: 1 });
+  },
+  stomp(s) {
+    s.tone({ f0: 180, f1: 760, type: "square", durMs: 120, gain: 0.1, attackMs: 2, filter: { type: "lowpass", f0: 1800, f1: 3200 }, reverbSend: 0.1 });
+    s.tone({ f0: 360, f1: 1140, type: "triangle", durMs: 90, gain: 0.08, attackMs: 3, delayMs: 18 });
+    s.noise({ color: "white", type: "lowpass", f0: 900, durMs: 30, gain: 0.08, attackMs: 1 });
+  },
+  denied(s) {
+    s.tone({ f0: 150, f1: 120, type: "square", durMs: 60, gain: 0.07, attackMs: 2, filter: { type: "lowpass", f0: 700 } });
   },
   eliminated(s, step) {
     const f = BLIPS[step % BLIPS.length] ?? 880;

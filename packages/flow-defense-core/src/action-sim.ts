@@ -1,12 +1,6 @@
+import { resolveEnemyContacts } from "./action-contacts.js";
 import { applyJumpToBoss, buildEnemy, cloneActionState, stepEnemies } from "./action-enemies.js";
-import {
-  MAX_ACTION_SUBSTEP_MS,
-  PLAYER_HEIGHT,
-  PLAYER_WIDTH,
-  rectsOverlap,
-  resolveEnemyContacts,
-  stepPlayerPhysics
-} from "./action-physics.js";
+import { MAX_ACTION_SUBSTEP_MS, PLAYER_HEIGHT, PLAYER_WIDTH, rectsOverlap, stepPlayerPhysics } from "./action-physics.js";
 import { activateSkill, stepSkillsAndProjectiles } from "./action-skills.js";
 import type {
   ActionCommand,
@@ -18,6 +12,16 @@ import type {
 } from "./action-types.js";
 import { validateActionBlueprint } from "./action-validator.js";
 import { getSkillUpgradeCost } from "./combat.js";
+import type { RejectionCode } from "./types.js";
+
+/** Result of `applyActionCommand`; rejected commands carry a human-readable `reason` and a structured `code`. */
+export interface ActionCommandResult {
+  state: ActionState;
+  accepted: boolean;
+  reason?: string;
+  code?: RejectionCode;
+  events: ActionEvent[];
+}
 
 /** Creates an initialized 2D action simulation after validating `blueprint` once at entry. */
 export function createActionSimulation(blueprint: ActionWorldBlueprint): ActionState {
@@ -62,7 +66,10 @@ export function createActionSimulation(blueprint: ActionWorldBlueprint): ActionS
       dashRemainingMs: 0,
       dashHitEnemyIds: [],
       novaRemainingMs: 0,
-      novaRadius: 0
+      novaRadius: 0,
+      knockbackRemainingMs: 0,
+      lastSafeX: spawnX,
+      lastSafeY: spawnY
     },
     skills: blueprint.skills.map((s) => ({
       id: s.id,
@@ -87,17 +94,14 @@ export function createActionSimulation(blueprint: ActionWorldBlueprint): ActionS
   };
 }
 
-function rejectAction(state: ActionState, reason: string) {
-  return { state, accepted: false, reason, events: [] as ActionEvent[] };
+function rejectAction(state: ActionState, reason: string, code: RejectionCode): ActionCommandResult {
+  return { state, accepted: false, reason, code, events: [] };
 }
 
 /** Applies a player command immutably to `ActionState` and returns updated state + events. */
-export function applyActionCommand(
-  state: ActionState,
-  cmd: ActionCommand
-): { state: ActionState; accepted: boolean; reason?: string; events: ActionEvent[] } {
+export function applyActionCommand(state: ActionState, cmd: ActionCommand): ActionCommandResult {
   if (cmd.type === "START_RUN") {
-    if (state.phase !== "idle") return rejectAction(state, `Cannot start run while phase is '${state.phase}'.`);
+    if (state.phase !== "idle") return rejectAction(state, `Cannot start run while phase is '${state.phase}'.`, "INVALID_PHASE");
     const next = cloneActionState(state);
     next.phase = "running";
     return { state: next, accepted: true, events: [{ type: "run_started" }] };
@@ -106,7 +110,7 @@ export function applyActionCommand(
     return { state: applyJumpToBoss(state), accepted: true, events: [{ type: "run_started" }] };
   }
   if (state.phase === "victory" || state.phase === "defeat") {
-    return rejectAction(state, `Simulation has already ended in '${state.phase}'.`);
+    return rejectAction(state, `Simulation has already ended in '${state.phase}'.`, "INVALID_PHASE");
   }
   if (cmd.type === "SET_INPUT") {
     const next = cloneActionState(state);
@@ -117,24 +121,27 @@ export function applyActionCommand(
   if (cmd.type === "UPGRADE_SKILL") {
     const next = cloneActionState(state);
     const slot = next.skills.find((s) => s.id === cmd.skillId);
-    if (!slot) return rejectAction(state, `Unknown skill '${cmd.skillId}'.`);
+    if (!slot) return rejectAction(state, `Unknown skill '${cmd.skillId}'.`, "UNKNOWN_ENTITY");
     const bp = next.blueprint.skills.find((s) => s.id === slot.id);
-    if (!bp) return rejectAction(state, `Missing blueprint for skill '${cmd.skillId}'.`);
-    if (slot.level >= bp.maxLevel) return rejectAction(state, `Skill '${cmd.skillId}' is already at max level.`);
+    if (!bp) return rejectAction(state, `Missing blueprint for skill '${cmd.skillId}'.`, "UNKNOWN_ENTITY");
+    if (slot.level >= bp.maxLevel) return rejectAction(state, `Skill '${cmd.skillId}' is already at max level.`, "MAX_LEVEL");
     const cost = getSkillUpgradeCost(bp, slot.level);
-    if (next.budget < cost) return rejectAction(state, `Insufficient budget: need ${cost}, have ${next.budget}.`);
+    if (next.budget < cost) return rejectAction(state, `Insufficient budget: need ${cost}, have ${next.budget}.`, "INSUFFICIENT_BUDGET");
     next.budget -= cost;
     slot.level += 1;
     return { state: next, accepted: true, events: [{ type: "skill_upgraded", skillId: slot.id, level: slot.level, cost }] };
   }
 
-  if (state.phase !== "running") return rejectAction(state, `Cannot cast skill while phase is '${state.phase}'.`);
+  if (cmd.type !== "CAST_SKILL") {
+    return rejectAction(state, `Unsupported command '${String((cmd as { type?: unknown }).type)}'.`, "INVALID_COMMAND");
+  }
+  if (state.phase !== "running") return rejectAction(state, `Cannot cast skill while phase is '${state.phase}'.`, "INVALID_PHASE");
   const next = cloneActionState(state);
   const slot = next.skills.find((s) => s.id === cmd.skillId);
-  if (!slot) return rejectAction(state, `Unknown skill '${cmd.skillId}'.`);
-  if (slot.cooldownRemainingMs > 0) return rejectAction(state, `Skill '${cmd.skillId}' is on cooldown.`);
+  if (!slot) return rejectAction(state, `Unknown skill '${cmd.skillId}'.`, "UNKNOWN_ENTITY");
+  if (slot.cooldownRemainingMs > 0) return rejectAction(state, `Skill '${cmd.skillId}' is on cooldown.`, "ON_COOLDOWN");
   const skillBp = next.blueprint.skills.find((s) => s.id === slot.id);
-  if (!skillBp) return rejectAction(state, `Missing blueprint for skill '${cmd.skillId}'.`);
+  if (!skillBp) return rejectAction(state, `Missing blueprint for skill '${cmd.skillId}'.`, "UNKNOWN_ENTITY");
 
   const enemyBpMap = new Map(next.blueprint.enemyTypes.map((e) => [e.id, e]));
   const events: ActionEvent[] = [];

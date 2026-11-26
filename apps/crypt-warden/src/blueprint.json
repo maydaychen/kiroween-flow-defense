@@ -45,8 +45,10 @@
       "damage": 18,
       "damageTag": "radiant",
       "maxLevel": 3,
-      "upgradeCostScale": 1.5,
-      "upgradeDamageScale": 1.45
+      "upgradeCostScale": 1.25,
+      "upgradeDamageScale": 1.6,
+      "upgradeRangeBonus": 0.4,
+      "upgradeIntervalScale": 0.92
     },
     {
       "id": "frost_obelisk",
@@ -61,8 +63,10 @@
       "slowDurationMs": 1400,
       "splashRadius": 1.35,
       "maxLevel": 3,
-      "upgradeCostScale": 1.55,
-      "upgradeDamageScale": 1.35
+      "upgradeCostScale": 1.25,
+      "upgradeDamageScale": 1.55,
+      "upgradeRangeBonus": 0.35,
+      "upgradeIntervalScale": 0.94
     },
     {
       "id": "silver_ballista",
@@ -74,8 +78,10 @@
       "damage": 48,
       "damageTag": "silver",
       "maxLevel": 3,
-      "upgradeCostScale": 1.6,
-      "upgradeDamageScale": 1.5
+      "upgradeCostScale": 1.25,
+      "upgradeDamageScale": 1.65,
+      "upgradeRangeBonus": 0.6,
+      "upgradeIntervalScale": 0.9
     },
     {
       "id": "alchemical_mortar",
@@ -88,8 +94,10 @@
       "damageTag": "fire",
       "splashRadius": 1.8,
       "maxLevel": 3,
-      "upgradeCostScale": 1.65,
-      "upgradeDamageScale": 1.45
+      "upgradeCostScale": 1.25,
+      "upgradeDamageScale": 1.65,
+      "upgradeRangeBonus": 0.5,
+      "upgradeIntervalScale": 0.9
     }
   ],
   "threatTypes": [
@@ -134,7 +142,8 @@
       "integrityLoss": 10,
       "armor": 7,
       "weakTag": "silver",
-      "resistTag": "frost"
+      "resistTag": "frost",
+      "spawnOnDeath": { "threatTypeId": "crypt_crawler", "count": 2 }
     }
   ],
   "waves": [

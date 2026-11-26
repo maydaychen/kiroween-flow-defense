@@ -16,6 +16,16 @@ export function getNodeDamage(bp: NodeBlueprint, level: number): number {
   return bp.damage * Math.pow(bp.upgradeDamageScale, Math.max(0, level - 1));
 }
 
+/** Computes targeting range (cells) for a node at `level`, including optional per-level range bonus. */
+export function getNodeRange(bp: NodeBlueprint, level: number): number {
+  return bp.range + (bp.upgradeRangeBonus ?? 0) * Math.max(0, level - 1);
+}
+
+/** Computes the fire interval (ms) for a node at `level`, floored at 80ms. */
+export function getNodeIntervalMs(bp: NodeBlueprint, level: number): number {
+  return Math.max(80, Math.round(bp.fireIntervalMs * Math.pow(bp.upgradeIntervalScale ?? 1, Math.max(0, level - 1))));
+}
+
 /** Computes the budget refunded when dismantling a placed node (70% of total invested). */
 export function getSellRefund(totalInvested: number): number {
   if (!Number.isFinite(totalInvested) || totalInvested <= 0) {
@@ -32,13 +42,14 @@ export function selectPrimaryTarget(
 ): ActiveThreat | undefined {
   const nx = node.x + 0.5;
   const ny = node.y + 0.5;
+  const range = getNodeRange(nodeBp, node.level);
   let best: ActiveThreat | undefined;
   let bestDist = Infinity;
 
   for (const threat of threats) {
     if (threat.hp <= 0 || threat.reachedEnd) continue;
     const dist = Math.hypot(threat.x - nx, threat.y - ny);
-    if (dist > nodeBp.range) continue;
+    if (dist > range) continue;
 
     if (!best) {
       best = threat;
@@ -179,7 +190,9 @@ export function resolveNodeAttack(
       threatId: target.id,
       blueprintId: target.blueprintId,
       reward: threatBp.reward,
-      byNodeId: node.id
+      byNodeId: node.id,
+      x: target.x,
+      y: target.y
     });
   }
 

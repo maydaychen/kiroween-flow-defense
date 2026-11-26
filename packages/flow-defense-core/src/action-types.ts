@@ -1,99 +1,6 @@
-/** Axis-aligned rectangle for platforms, triggers, and goal zones. */
-export interface PlatformRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+import type { ActionEnemyBehavior, ActionWorldBlueprint, SkillKind } from "./action-blueprint-types.js";
 
-export type SkillKind = "dash_shield" | "slow_nova" | "pierce_beam" | "homing_volley";
-
-/** Active, upgradable player skill definition. */
-export interface SkillBlueprint {
-  id: string;
-  name: string;
-  kind: SkillKind;
-  cooldownMs: number;
-  damage: number;
-  damageTag: string;
-  range: number;
-  durationMs: number;
-  slowFactor?: number;
-  slowDurationMs?: number;
-  upgradeBaseCost: number;
-  upgradeCostScale: number;
-  upgradeDamageScale: number;
-  maxLevel: number;
-}
-
-export type ActionEnemyBehavior = "patrol" | "charger" | "turret" | "boss";
-
-/** Static enemy archetype for 2D side-scrolling action worlds. */
-export interface ActionEnemyBlueprint {
-  id: string;
-  name: string;
-  behavior: ActionEnemyBehavior;
-  maxHp: number;
-  speed: number;
-  contactDamage: number;
-  reward: number;
-  armor: number;
-  weakTag?: string;
-  resistTag?: string;
-  width: number;
-  height: number;
-}
-
-/** Placement specification for an enemy instance in the level. */
-export interface EnemySpawnSpec {
-  id?: string;
-  enemyTypeId: string;
-  x: number;
-  y: number;
-  patrolMinX?: number;
-  patrolMaxX?: number;
-}
-
-/** Collectible pickup placement specification. */
-export interface PickupSpec {
-  id?: string;
-  x: number;
-  y: number;
-  value: number;
-  heal?: number;
-}
-
-/** Domain-agnostic blueprint for 2D side-scrolling action simulations. */
-export interface ActionWorldBlueprint {
-  id: string;
-  title: string;
-  domain: string;
-  mode: "side-scroll-2d";
-  resources: {
-    budgetLabel: string;
-    integrityLabel: string;
-    startingBudget: number;
-    maxIntegrity: number;
-  };
-  physics: {
-    worldWidth: number;
-    worldHeight: number;
-    gravity: number;
-    moveSpeed: number;
-    jumpVelocity: number;
-    maxFallSpeed: number;
-    coyoteMs: number;
-    jumpBufferMs: number;
-    maxJumps: number;
-  };
-  spawn: { x: number; y: number };
-  goal: PlatformRect;
-  platforms: PlatformRect[];
-  skills: SkillBlueprint[];
-  enemyTypes: ActionEnemyBlueprint[];
-  enemies: EnemySpawnSpec[];
-  pickups: PickupSpec[];
-}
+export type * from "./action-blueprint-types.js";
 
 export interface ActionInput {
   left: boolean;
@@ -144,6 +51,11 @@ export interface ActionPlayerState {
   dashHitEnemyIds: string[];
   novaRemainingMs: number;
   novaRadius: number;
+  /** Remaining hurt-knockback time during which movement input is ignored. */
+  knockbackRemainingMs: number;
+  /** Respawn point (player top-left) recorded while grounded on a platform. */
+  lastSafeX: number;
+  lastSafeY: number;
 }
 
 export interface ActiveActionEnemy {
@@ -164,6 +76,8 @@ export interface ActiveActionEnemy {
   slowFactor: number;
   slowRemainingMs: number;
   attackCooldownMs: number;
+  /** Remaining charge-up time before a pending ranged attack fires (0 = idle). */
+  windupRemainingMs: number;
   hitFlashMs: number;
   engaged: boolean;
 }

@@ -1,4 +1,6 @@
 import type { ActionEvent, ActiveActionEnemy, ActiveProjectile } from "@kiroween/flow-defense-core";
+import { backingSize, computeViewportLayout, createCameraRig, effectiveDpr, stepCameraRig, type CameraState } from "./camera";
+import { createCombatFx, drawTurretWindup } from "./combat-fx";
 import {
   BEAM_MS,
   DASH_TRAIL_MS,
@@ -7,13 +9,7 @@ import {
   RING_MS,
   SLA_ALARM_RATIO,
   SLA_PULSE_MS,
-  backingSize,
-  cameraAlpha,
-  computeCamera,
-  computeViewportLayout,
-  effectiveDpr,
-  type ActionGameView,
-  type CameraState
+  type ActionGameView
 } from "./game";
 import { drawParallaxBackdrop, drawPlatformsAndProps, drawSpawnAndGoal, planPlatformProps, type PlatformPropPlacement } from "./side-scroll-scenery";
 import { drawHero, drawNode, drawPickup, drawThreat } from "./sprites";
@@ -71,6 +67,7 @@ function drawEnemies(
     }
     drawThreat(ctx, e.blueprintId, cx, cy, Math.max(e.width, e.height), tMs, hashId(e.id), e.facing);
     if (flashing) ctx.restore();
+    drawTurretWindup(ctx, e, cam);
 
     const bw = Math.max(36, e.width * 0.9);
     const bx = cx - bw / 2;
@@ -206,12 +203,14 @@ function drawPopups(ctx: CanvasRenderingContext2D, view: ActionGameView, cam: Ca
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `700 12px ${FONTS.telemetry}`;
+  const fontMd = `700 12px ${FONTS.telemetry}`;
+  const fontSm = `700 10px ${FONTS.telemetry}`;
   ctx.lineJoin = "round";
   ctx.lineWidth = 3;
   for (const p of view.effects.popups) {
     const age = now - p.bornMs;
     if (age < 0 || age >= POPUP_MS) continue;
+    ctx.font = p.size === "sm" ? fontSm : fontMd;
     const alpha = age < 550 ? 1 : 1 - (age - 550) / (POPUP_MS - 550);
     const sx = p.x - cam.x;
     const sy = p.y - cam.y - (age / POPUP_MS) * 26;
@@ -224,18 +223,66 @@ function drawPopups(ctx: CanvasRenderingContext2D, view: ActionGameView, cam: Ca
   ctx.restore();
 }
 
+type ScanlineSource = HTMLCanvasElement | OffscreenCanvas;
+
+/** 1x3 tile with one faint phosphor row, reused as a CanvasPattern instead of ~240 fillRect calls per frame. */
+function makeScanlineTile(): ScanlineSource | null {
+  let tile: ScanlineSource | null = null;
+  if (typeof OffscreenCanvas !== "undefined") tile = new OffscreenCanvas(1, 3);
+  else if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = 1;
+    c.height = 3;
+    tile = c;
+  }
+  const tctx = tile?.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
+  if (!tile || !tctx) return null;
+  tctx.fillStyle = rgba(COLORS.textPhosphor, SCANLINE_ALPHA);
+  tctx.fillRect(0, 0, 1, 1);
+  return tile;
+}
+
 export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement): Renderer {
   const ctx = canvas.getContext("2d");
   let cw = -1;
   let ch = -1;
   let cdpr = -1;
-  let camX: number | undefined;
+  let rig = createCameraRig();
+  let fx: ReturnType<typeof createCombatFx> | null = null;
+  let fxBlueprintId = "";
+  let scanPattern: CanvasPattern | null | undefined;
   let lastRenderMs: number | undefined;
   let lastCam: CameraState = { x: 0, y: 0, viewWidth: 960, viewHeight: 640, scale: 1 };
   let propsCache: { bpId: string; count: number; props: PlatformPropPlacement[] } | null = null;
   const upgradeBursts: UpgradeBurst[] = [];
 
+  const reducedMotionNow = (): boolean =>
+    typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+
+  function combatFx(view: ActionGameView): ReturnType<typeof createCombatFx> {
+    if (!fx || fxBlueprintId !== view.sim.blueprint.id) {
+      fxBlueprintId = view.sim.blueprint.id;
+      fx = createCombatFx(new Set(view.sim.blueprint.enemyTypes.filter((e) => e.behavior === "boss").map((e) => e.id)));
+    }
+    return fx;
+  }
+
+  function drawScanlines(c: CanvasRenderingContext2D, w: number, h: number): void {
+    if (scanPattern === undefined) {
+      const tile = makeScanlineTile();
+      scanPattern = tile ? (c.createPattern(tile as CanvasImageSource, "repeat") ?? null) : null;
+    }
+    if (scanPattern) {
+      c.fillStyle = scanPattern;
+      c.fillRect(0, 0, w, h);
+      return;
+    }
+    c.fillStyle = rgba(COLORS.textPhosphor, SCANLINE_ALPHA);
+    for (let y = 0; y < h; y += 3) c.fillRect(0, y, w, 1);
+  }
+
   function observe(events: readonly ActionEvent[], view: ActionGameView, nowMs: number): void {
+    combatFx(view).observe(events, nowMs, reducedMotionNow());
     for (const ev of events) {
       if (ev.type === "skill_upgraded") {
         const bp = view.sim.blueprint.skills.find((s) => s.id === ev.skillId);
@@ -258,7 +305,8 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
   }
 
   function reset(): void {
-    camX = undefined;
+    rig = createCameraRig();
+    fx?.reset();
     lastRenderMs = undefined;
     upgradeBursts.length = 0;
   }
@@ -285,22 +333,19 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
 
     const { physics, platforms, spawn, goal, id } = view.sim.blueprint;
     const vp = computeViewportLayout(w, h, physics.worldHeight);
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-    const smoothing = reducedMotion ? 1 : cameraAlpha(dtMs);
-
-    const cam = computeCamera(
-      view.sim.player,
-      physics.worldWidth,
-      physics.worldHeight,
-      vp.viewWidth,
-      vp.viewHeight,
-      camX,
-      smoothing
-    );
+    const reducedMotion = reducedMotionNow();
+    const boss = view.sim.bossEngaged ? view.sim.enemies.find((e) => e.behavior === "boss" && e.hp > 0) : undefined;
+    const cam = stepCameraRig(rig, {
+      player: view.sim.player,
+      worldWidth: physics.worldWidth,
+      worldHeight: physics.worldHeight,
+      viewWidth: vp.viewWidth,
+      viewHeight: vp.viewHeight,
+      dtMs,
+      reducedMotion,
+      boss: boss ? { x: boss.x, width: boss.width } : null
+    });
     cam.scale = vp.scale;
-    camX = cam.x;
     lastCam = cam;
     view.camera = cam;
 
@@ -308,7 +353,11 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
       propsCache = { bpId: id, count: platforms.length, props: planPlatformProps(platforms, spawn, goal) };
     }
 
-    ctx.setTransform(dpr * vp.scale, 0, 0, dpr * vp.scale, 0, 0);
+    // Screen shake only offsets this draw transform; the camera itself never moves.
+    const cfx = combatFx(view);
+    const shake = cfx.shakeOffset(nowMs, reducedMotion);
+    const k = dpr * vp.scale;
+    ctx.setTransform(k, 0, 0, k, shake.x * k, shake.y * k);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
 
@@ -323,13 +372,14 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     }
 
     drawEnemies(ctx, view.sim.enemies, cam, nowMs);
+    cfx.drawDebris(ctx, cam, nowMs);
     drawProjectiles(ctx, view.sim.projectiles, cam, nowMs);
     drawSkillEffects(ctx, view, cam, nowMs, reducedMotion);
 
     const p = view.sim.player;
     const heroX = p.x + p.width / 2 - cam.x;
     const heroY = p.y + p.height / 2 - cam.y;
-    drawHero(ctx, p, heroX, heroY, nowMs, reducedMotion);
+    drawHero(ctx, p, heroX, heroY, nowMs, reducedMotion, cfx.landAgeMs(nowMs));
 
     for (const b of upgradeBursts) {
       const progress = (nowMs - b.bornMs) / UPGRADE_FX_MS;
@@ -344,8 +394,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
 
     // Subtle CRT scanlines + SLA damage border in screen pixels.
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = rgba(COLORS.textPhosphor, SCANLINE_ALPHA);
-    for (let y = 0; y < h; y += 3) ctx.fillRect(0, y, w, 1);
+    drawScanlines(ctx, w, h);
 
     const { maxIntegrity } = view.sim.blueprint.resources;
     const flash = view.effectsClockMs < view.effects.leakFlashUntilMs ? 0.92 : 0;

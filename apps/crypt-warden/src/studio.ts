@@ -35,6 +35,15 @@ export function buildBossDemoBlueprint(base: WorldBlueprint): WorldBlueprint {
   return clone;
 }
 
+/** True for a `?demo=boss` deep link (case-insensitive value). */
+export function isBossDemoLaunch(search: string): boolean {
+  try {
+    return (new URLSearchParams(search).get("demo") ?? "").trim().toLowerCase() === "boss";
+  } catch {
+    return false;
+  }
+}
+
 export interface StudioCallbacks {
   onApply(blueprint: WorldBlueprint): void;
   onBossDemo(blueprint: WorldBlueprint): void;
