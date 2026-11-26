@@ -2,11 +2,13 @@ import type { ActionEvent, ActiveActionEnemy, ActiveProjectile } from "@kiroween
 import {
   BEAM_MS,
   DASH_TRAIL_MS,
+  MAX_FRAME_MS,
   POPUP_MS,
   RING_MS,
   SLA_ALARM_RATIO,
   SLA_PULSE_MS,
   backingSize,
+  cameraAlpha,
   computeCamera,
   computeViewportLayout,
   effectiveDpr,
@@ -228,6 +230,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
   let ch = -1;
   let cdpr = -1;
   let camX: number | undefined;
+  let lastRenderMs: number | undefined;
   let lastCam: CameraState = { x: 0, y: 0, viewWidth: 960, viewHeight: 640, scale: 1 };
   let propsCache: { bpId: string; count: number; props: PlatformPropPlacement[] } | null = null;
   const upgradeBursts: UpgradeBurst[] = [];
@@ -256,11 +259,18 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
 
   function reset(): void {
     camX = undefined;
+    lastRenderMs = undefined;
     upgradeBursts.length = 0;
   }
 
   function render(view: ActionGameView, nowMs: number): void {
     if (!ctx) return;
+    const dtMs =
+      lastRenderMs === undefined || !Number.isFinite(lastRenderMs) || !Number.isFinite(nowMs)
+        ? 0
+        : Math.min(Math.max(nowMs - lastRenderMs, 0), MAX_FRAME_MS);
+    if (Number.isFinite(nowMs)) lastRenderMs = nowMs;
+
     const w = container.clientWidth;
     const h = container.clientHeight;
     const dpr = effectiveDpr(typeof window !== "undefined" ? window.devicePixelRatio : 1);
@@ -278,6 +288,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    const smoothing = reducedMotion ? 1 : cameraAlpha(dtMs);
 
     const cam = computeCamera(
       view.sim.player,
@@ -286,7 +297,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
       vp.viewWidth,
       vp.viewHeight,
       camX,
-      reducedMotion ? 1 : 0.18
+      smoothing
     );
     cam.scale = vp.scale;
     camX = cam.x;

@@ -103,14 +103,14 @@ export function drawParallaxBackdrop(
   ctx.fillRect(0, 0, viewW, viewH);
 
   // Subtle vertical parallax rack gridlines.
-  ctx.strokeStyle = rgba(COLORS.borderTelemetry, 0.28);
+  ctx.strokeStyle = rgba(COLORS.borderTelemetry, 0.18);
   ctx.lineWidth = 1;
   const gridSpacing = 120;
-  const offset = -((cam.x * 0.5) % gridSpacing);
+  const offset = -((cam.x * 0.32) % gridSpacing);
   ctx.beginPath();
   for (let x = offset; x < viewW; x += gridSpacing) {
-    ctx.moveTo(Math.round(x) + 0.5, 0);
-    ctx.lineTo(Math.round(x) + 0.5, viewH);
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, viewH);
   }
   ctx.stroke();
 

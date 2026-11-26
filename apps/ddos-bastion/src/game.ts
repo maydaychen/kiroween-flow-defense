@@ -158,7 +158,19 @@ export function computeViewportLayout(
   return { scale, viewWidth, viewHeight: worldHeight };
 }
 
-/** Clamps camera center onto the player and keeps the viewport inside [0, worldWidth] x [0, worldHeight]. */
+export const CAMERA_DEADZONE_LEFT = 0.32;
+export const CAMERA_DEADZONE_RIGHT = 0.5;
+export const CAMERA_INITIAL_ANCHOR = 0.4;
+export const CAMERA_FOLLOW_RATE = 5.5;
+export const CAMERA_SETTLE_EPSILON = 0.1;
+
+/** Frame-rate-independent exponential smoothing factor for horizontal camera follow. */
+export function cameraAlpha(dtMs: number, rate = CAMERA_FOLLOW_RATE): number {
+  if (!Number.isFinite(dtMs) || dtMs <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
+  return 1 - Math.exp(-(Math.min(dtMs, MAX_FRAME_MS) / 1000) * rate);
+}
+
+/** Tracks the player horizontally with a focus deadzone and clamps the viewport inside world bounds. */
 export function computeCamera(
   player: Pick<ActionPlayerState, "x" | "y" | "width" | "height" | "facing">,
   worldWidth: number,
@@ -170,14 +182,29 @@ export function computeCamera(
 ): CameraState {
   const vw = Math.max(1, Math.min(worldWidth, viewWidth));
   const vh = Math.max(1, Math.min(worldHeight, viewHeight));
-  const lookAhead = player.facing * Math.min(110, vw * 0.12);
-  const targetX = player.x + player.width / 2 + lookAhead - vw * 0.44;
   const maxX = Math.max(0, worldWidth - vw);
-  const clampedTargetX = Math.max(0, Math.min(maxX, targetX));
-  const alpha = Math.min(1, Math.max(0, smoothing));
-  const nextX = prevX === undefined || !Number.isFinite(prevX)
-    ? clampedTargetX
-    : Math.max(0, Math.min(maxX, prevX + (clampedTargetX - prevX) * alpha));
+  const centerX = player.x + player.width / 2;
+  let nextX: number;
+  if (prevX === undefined || !Number.isFinite(prevX)) {
+    nextX = Math.max(0, Math.min(maxX, centerX - vw * CAMERA_INITIAL_ANCHOR));
+  } else {
+    const clampedPrevX = Math.max(0, Math.min(maxX, prevX));
+    const deadLeft = clampedPrevX + vw * CAMERA_DEADZONE_LEFT;
+    const deadRight = clampedPrevX + vw * CAMERA_DEADZONE_RIGHT;
+    const targetX =
+      centerX > deadRight
+        ? centerX - vw * CAMERA_DEADZONE_RIGHT
+        : centerX < deadLeft
+          ? centerX - vw * CAMERA_DEADZONE_LEFT
+          : clampedPrevX;
+    const clampedTargetX = Math.max(0, Math.min(maxX, targetX));
+    const diff = clampedTargetX - clampedPrevX;
+    const alpha = Number.isFinite(smoothing) ? Math.min(1, Math.max(0, smoothing)) : 1;
+    nextX =
+      Math.abs(diff) <= CAMERA_SETTLE_EPSILON
+        ? clampedTargetX
+        : Math.max(0, Math.min(maxX, clampedPrevX + diff * alpha));
+  }
   const targetY = player.y + player.height / 2 - vh * 0.55;
   const maxY = Math.max(0, worldHeight - vh);
   const nextY = Math.max(0, Math.min(maxY, targetY));

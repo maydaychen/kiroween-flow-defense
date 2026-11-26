@@ -12,7 +12,11 @@ import { RETRY_GUARD_MS, createRetryGuard, handleSkillKey } from "../../apps/ddo
 import { createRenderer } from "../../apps/ddos-bastion/src/renderer";
 import { buildPostmortem } from "../../apps/ddos-bastion/src/postmortem";
 import {
+  CAMERA_DEADZONE_LEFT,
+  CAMERA_DEADZONE_RIGHT,
+  CAMERA_INITIAL_ANCHOR,
   backingSize,
+  cameraAlpha,
   computeCamera,
   computeViewportLayout,
   createGame,
@@ -222,6 +226,43 @@ describe("DDoS Bastion viewport, camera, and deterministic PBT invariants", () =
       ),
       { numRuns: 150 }
     );
+  });
+
+  it("computeCamera holds steady on direction flips within deadzone, follows past edges, and damps frame-rate-independently", () => {
+    const vw = 1000;
+    const prevX = 1000;
+    const insideCenterX = prevX + vw * ((CAMERA_DEADZONE_LEFT + CAMERA_DEADZONE_RIGHT) / 2);
+    const px = insideCenterX - 17;
+
+    // 1. Turning around inside the focus deadzone does not jerk the camera.
+    const camRight = computeCamera({ x: px, y: 400, width: 34, height: 44, facing: 1 }, 3600, 640, vw, 640, prevX, 0.2);
+    const camLeft = computeCamera({ x: px, y: 400, width: 34, height: 44, facing: -1 }, 3600, 640, vw, 640, prevX, 0.2);
+    expect(camRight.x).toBe(prevX);
+    expect(camLeft.x).toBe(prevX);
+
+    // 2. Stepping beyond the right/left deadzone edges triggers smooth follow.
+    const beyondRightPx = prevX + vw * CAMERA_DEADZONE_RIGHT + 80 - 17;
+    const movedRight = computeCamera({ x: beyondRightPx, y: 400, width: 34, height: 44, facing: 1 }, 3600, 640, vw, 640, prevX, cameraAlpha(16.667));
+    expect(movedRight.x).toBeGreaterThan(prevX);
+    expect(movedRight.x).toBeLessThan(prevX + 80);
+
+    const beyondLeftPx = prevX + vw * CAMERA_DEADZONE_LEFT - 80 - 17;
+    const movedLeft = computeCamera({ x: beyondLeftPx, y: 400, width: 34, height: 44, facing: -1 }, 3600, 640, vw, 640, prevX, cameraAlpha(16.667));
+    expect(movedLeft.x).toBeLessThan(prevX);
+    expect(movedLeft.x).toBeGreaterThan(prevX - 80);
+
+    // 3. Two 120Hz half-steps match one 60Hz step in cumulative exponential damping.
+    const a120 = cameraAlpha(1000 / 120);
+    const a60 = cameraAlpha(1000 / 60);
+    expect(1 - (1 - a120) ** 2).toBeCloseTo(a60, 10);
+    expect(cameraAlpha(0)).toBe(0);
+    expect(cameraAlpha(Number.NaN)).toBe(0);
+
+    // 4. Initial framing uses CAMERA_INITIAL_ANCHOR clamped to [0, maxX].
+    const initCam = computeCamera({ x: 1500 - 17, y: 400, width: 34, height: 44, facing: 1 }, 3600, 640, vw, 640);
+    expect(initCam.x).toBeCloseTo(1500 - vw * CAMERA_INITIAL_ANCHOR, 6);
+    const clampLeft = computeCamera({ x: 80, y: 400, width: 34, height: 44, facing: 1 }, 3600, 640, vw, 640);
+    expect(clampLeft.x).toBe(0);
   });
 
   it("Property: random command & tick sequences keep action simulation finite, bounded, and deterministic", () => {
