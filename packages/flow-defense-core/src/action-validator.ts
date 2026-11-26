@@ -1,9 +1,10 @@
-import type { ActionWorldBlueprint } from "./action-types.js";
+import { MAX_ACTION_SUBSTEP_MS, PLAYER_HEIGHT, PLAYER_WIDTH, rectsOverlap } from "./action-physics.js";
+import type { ActionWorldBlueprint, PlatformRect } from "./action-types.js";
+import { validateEnemyTypes, validateSpawnsAndPickups, type WorldDims } from "./action-validate-entities.js";
 import type { ValidationIssue } from "./types.js";
 import { isFiniteNumber, isIntInRange, isNonEmptyString, isRecord, pushIssue } from "./validate-map.js";
 
 const VALID_SKILL_KINDS = new Set(["dash_shield", "slow_nova", "pierce_beam", "homing_volley"]);
-const VALID_ENEMY_BEHAVIORS = new Set(["patrol", "charger", "turret", "boss"]);
 
 function validateRect(raw: unknown, path: string, code: string, issues: ValidationIssue[]): raw is { x: number; y: number; width: number; height: number } {
   if (!isRecord(raw) || !isFiniteNumber(raw.x) || !isFiniteNumber(raw.y) || !isFiniteNumber(raw.width) || raw.width <= 0 || !isFiniteNumber(raw.height) || raw.height <= 0) {
@@ -13,7 +14,7 @@ function validateRect(raw: unknown, path: string, code: string, issues: Validati
   return true;
 }
 
-function validatePhysics(raw: unknown, issues: ValidationIssue[]): { worldWidth: number; worldHeight: number } | null {
+function validatePhysics(raw: unknown, issues: ValidationIssue[]): WorldDims | null {
   if (!isRecord(raw)) {
     pushIssue(issues, "INVALID_PHYSICS", "physics", "physics must be an object.");
     return null;
@@ -32,6 +33,36 @@ function validatePhysics(raw: unknown, issues: ValidationIssue[]): { worldWidth:
     pushIssue(issues, "INVALID_PHYSICS_STATS", "physics", "physics stats out of range.");
   }
   return isFiniteNumber(raw.worldWidth) && isFiniteNumber(raw.worldHeight) ? { worldWidth: raw.worldWidth, worldHeight: raw.worldHeight } : null;
+}
+
+/** Spawn must fit the player hitbox inside the world, not overlap solid platforms, and stand above some in-world ground. */
+function validateSpawn(raw: unknown, dims: WorldDims | null, platforms: readonly PlatformRect[], issues: ValidationIssue[]): void {
+  if (!isRecord(raw) || !isFiniteNumber(raw.x) || !isFiniteNumber(raw.y)) {
+    pushIssue(issues, "INVALID_SPAWN", "spawn", "spawn must define finite x and y.");
+    return;
+  }
+  const { x, y } = raw;
+  if (dims && (x < 0 || x > dims.worldWidth - PLAYER_WIDTH || y < 0 || y > dims.worldHeight - PLAYER_HEIGHT)) {
+    pushIssue(issues, "SPAWN_OUT_OF_BOUNDS", "spawn", `spawn must keep the ${PLAYER_WIDTH}x${PLAYER_HEIGHT} player hitbox within world bounds.`);
+    return;
+  }
+  if (platforms.some((p) => rectsOverlap(x, y, PLAYER_WIDTH, PLAYER_HEIGHT, p.x, p.y, p.width, p.height))) {
+    pushIssue(issues, "SPAWN_INSIDE_PLATFORM", "spawn", "spawn player hitbox must not overlap a platform.");
+  } else if (platforms.length > 0 && !platforms.some((p) => (!dims || p.y <= dims.worldHeight) && p.y >= y + PLAYER_HEIGHT && p.x < x + PLAYER_WIDTH && p.x + p.width > x)) {
+    pushIssue(issues, "SPAWN_NO_GROUND", "spawn", "spawn must have a platform somewhere below the player hitbox.");
+  }
+}
+
+/** One fixed substep of falling must stay shorter than player height + thinnest platform to rule out tunneling. */
+function validateFallSpeed(maxFallSpeed: unknown, platforms: readonly PlatformRect[], issues: ValidationIssue[]): void {
+  if (!isFiniteNumber(maxFallSpeed) || maxFallSpeed <= 0 || platforms.length === 0) return;
+  // Loop instead of Math.min(...spread) so huge platform arrays cannot overflow the call stack.
+  let minPlatformHeight = Infinity;
+  for (const p of platforms) if (p.height < minPlatformHeight) minPlatformHeight = p.height;
+  const limit = PLAYER_HEIGHT + minPlatformHeight;
+  if (maxFallSpeed * (MAX_ACTION_SUBSTEP_MS / 1000) >= limit) {
+    pushIssue(issues, "FALL_SPEED_TUNNELING", "physics.maxFallSpeed", `maxFallSpeed must stay below ${(limit * 1000) / MAX_ACTION_SUBSTEP_MS} px/s so a ${MAX_ACTION_SUBSTEP_MS}ms substep cannot tunnel through a ${minPlatformHeight}px platform.`);
+  }
 }
 
 function validateSkills(rawSkills: unknown, issues: ValidationIssue[]): void {
@@ -70,102 +101,6 @@ function validateSkills(rawSkills: unknown, issues: ValidationIssue[]): void {
   });
 }
 
-function validateEnemyTypes(rawTypes: unknown, issues: ValidationIssue[]): Set<string> {
-  const ids = new Set<string>();
-  if (!Array.isArray(rawTypes) || rawTypes.length === 0) {
-    pushIssue(issues, "EMPTY_ENEMY_TYPES", "enemyTypes", "At least one enemyType is required.");
-    return ids;
-  }
-  rawTypes.forEach((et, idx) => {
-    const path = `enemyTypes[${idx}]`;
-    if (
-      !isRecord(et) ||
-      !isNonEmptyString(et.id) ||
-      !isNonEmptyString(et.name) ||
-      !isNonEmptyString(et.behavior) ||
-      !VALID_ENEMY_BEHAVIORS.has(et.behavior)
-    ) {
-      pushIssue(issues, "INVALID_ENEMY_TYPE", path, "Enemy type must define id, name, and valid behavior.");
-      return;
-    }
-    if (ids.has(et.id)) {
-      pushIssue(issues, "DUPLICATE_ENEMY_TYPE_ID", `${path}.id`, `Duplicate enemyType id '${et.id}'.`);
-    }
-    ids.add(et.id);
-    if (
-      !isFiniteNumber(et.maxHp) || et.maxHp <= 0 ||
-      !isFiniteNumber(et.speed) || et.speed < 0 ||
-      !isFiniteNumber(et.contactDamage) || et.contactDamage < 0 ||
-      !isFiniteNumber(et.reward) || et.reward < 0 ||
-      !isFiniteNumber(et.armor) || et.armor < 0 ||
-      !isFiniteNumber(et.width) || et.width <= 0 ||
-      !isFiniteNumber(et.height) || et.height <= 0
-    ) {
-      pushIssue(issues, "INVALID_ENEMY_STATS", path, "Enemy type stats and dimensions must be finite non-negative/positive.");
-    }
-  });
-  return ids;
-}
-
-function validateSpawnsAndPickups(
-  rawEnemies: unknown,
-  rawPickups: unknown,
-  enemyTypeIds: ReadonlySet<string>,
-  issues: ValidationIssue[]
-): void {
-  if (!Array.isArray(rawEnemies)) {
-    pushIssue(issues, "INVALID_ENEMIES", "enemies", "enemies must be an array.");
-  } else {
-    const seenEnemyIds = new Set<string>();
-    rawEnemies.forEach((sp, idx) => {
-      const path = `enemies[${idx}]`;
-      if (!isRecord(sp) || !isNonEmptyString(sp.enemyTypeId) || !isFiniteNumber(sp.x) || !isFiniteNumber(sp.y)) {
-        pushIssue(issues, "INVALID_ENEMY_SPAWN", path, "Enemy spawn requires enemyTypeId and finite x, y.");
-        return;
-      }
-      if (sp.id !== undefined && !isNonEmptyString(sp.id)) {
-        pushIssue(issues, "INVALID_ENEMY_SPAWN_ID", `${path}.id`, "Enemy spawn id must be non-empty when set.");
-      } else {
-        const finalId = isNonEmptyString(sp.id) ? sp.id : `enemy-${idx + 1}`;
-        if (seenEnemyIds.has(finalId)) {
-          pushIssue(issues, "DUPLICATE_ENEMY_ID", `${path}.id`, `Duplicate enemy id '${finalId}'.`);
-        }
-        seenEnemyIds.add(finalId);
-      }
-      if (!enemyTypeIds.has(sp.enemyTypeId)) {
-        pushIssue(issues, "UNKNOWN_ENEMY_TYPE", `${path}.enemyTypeId`, `Unknown enemyTypeId '${sp.enemyTypeId}'.`);
-      }
-      if (sp.patrolMinX !== undefined && !isFiniteNumber(sp.patrolMinX)) {
-        pushIssue(issues, "INVALID_PATROL_MIN", `${path}.patrolMinX`, "patrolMinX must be finite when set.");
-      }
-      if (sp.patrolMaxX !== undefined && !isFiniteNumber(sp.patrolMaxX)) {
-        pushIssue(issues, "INVALID_PATROL_MAX", `${path}.patrolMaxX`, "patrolMaxX must be finite when set.");
-      }
-      if (isFiniteNumber(sp.patrolMinX) && isFiniteNumber(sp.patrolMaxX) && sp.patrolMinX > sp.patrolMaxX) {
-        pushIssue(issues, "INVALID_PATROL_RANGE", path, "patrolMinX cannot exceed patrolMaxX.");
-      }
-    });
-  }
-
-  if (!Array.isArray(rawPickups)) {
-    pushIssue(issues, "INVALID_PICKUPS", "pickups", "pickups must be an array.");
-  } else {
-    rawPickups.forEach((pk, idx) => {
-      const path = `pickups[${idx}]`;
-      if (!isRecord(pk) || !isFiniteNumber(pk.x) || !isFiniteNumber(pk.y) || !isFiniteNumber(pk.value) || pk.value < 0) {
-        pushIssue(issues, "INVALID_PICKUP", path, "Pickup requires finite x, y and value >= 0.");
-        return;
-      }
-      if (pk.id !== undefined && !isNonEmptyString(pk.id)) {
-        pushIssue(issues, "INVALID_PICKUP_ID", `${path}.id`, "Pickup id must be non-empty when set.");
-      }
-      if (pk.heal !== undefined && (!isFiniteNumber(pk.heal) || pk.heal < 0)) {
-        pushIssue(issues, "INVALID_PICKUP_HEAL", `${path}.heal`, "Pickup heal must be >= 0.");
-      }
-    });
-  }
-}
-
 /** Validates an untrusted ActionWorldBlueprint payload once at the trust boundary. */
 export function validateActionBlueprint(bp: unknown): { valid: boolean; issues: ValidationIssue[] } {
   const issues: ValidationIssue[] = [];
@@ -191,27 +126,26 @@ export function validateActionBlueprint(bp: unknown): { valid: boolean; issues: 
   }
 
   const dims = validatePhysics(bp.physics, issues);
-  if (!isRecord(bp.spawn) || !isFiniteNumber(bp.spawn.x) || !isFiniteNumber(bp.spawn.y)) {
-    pushIssue(issues, "INVALID_SPAWN", "spawn", "spawn must define finite x and y.");
-  } else if (dims && (bp.spawn.x < 0 || bp.spawn.x > dims.worldWidth || bp.spawn.y < 0 || bp.spawn.y > dims.worldHeight)) {
-    pushIssue(issues, "SPAWN_OUT_OF_BOUNDS", "spawn", "spawn must lie within world bounds.");
-  }
-
   if (validateRect(bp.goal, "goal", "INVALID_GOAL", issues) && dims) {
     if (bp.goal.x < 0 || bp.goal.y < 0 || bp.goal.x + bp.goal.width > dims.worldWidth || bp.goal.y + bp.goal.height > dims.worldHeight) {
       pushIssue(issues, "GOAL_OUT_OF_BOUNDS", "goal", "goal rect must lie within world bounds.");
     }
   }
 
+  const platforms: PlatformRect[] = [];
   if (!Array.isArray(bp.platforms) || bp.platforms.length === 0) {
     pushIssue(issues, "EMPTY_PLATFORMS", "platforms", "At least one platform is required.");
   } else {
-    bp.platforms.forEach((plat, idx) => validateRect(plat, `platforms[${idx}]`, "INVALID_PLATFORM", issues));
+    bp.platforms.forEach((plat, idx) => {
+      if (validateRect(plat, `platforms[${idx}]`, "INVALID_PLATFORM", issues)) platforms.push(plat);
+    });
   }
+  validateSpawn(bp.spawn, dims, platforms, issues);
+  validateFallSpeed(isRecord(bp.physics) ? bp.physics.maxFallSpeed : undefined, platforms, issues);
 
   validateSkills(bp.skills, issues);
   const enemyTypeIds = validateEnemyTypes(bp.enemyTypes, issues);
-  validateSpawnsAndPickups(bp.enemies, bp.pickups, enemyTypeIds, issues);
+  validateSpawnsAndPickups(bp.enemies, bp.pickups, enemyTypeIds, dims, issues);
 
   return { valid: issues.length === 0, issues };
 }

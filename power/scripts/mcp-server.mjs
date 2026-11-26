@@ -70,6 +70,14 @@ function resolveBlueprintArg(args) {
   throw new Error("Provide either 'blueprintPath' or 'blueprint'.");
 }
 
+/** Reports the declared blueprint mode; an omitted mode means grid-flow, anything unrecognized is "unknown". */
+function detectMode(bp) {
+  if (bp === null || typeof bp !== "object" || Array.isArray(bp)) return "unknown";
+  if (bp.mode === undefined || bp.mode === "grid-flow") return "grid-flow";
+  if (bp.mode === "side-scroll-2d") return "side-scroll-2d";
+  return "unknown";
+}
+
 function inspectAppContract(args) {
   const root = args?.workspaceRoot ? path.resolve(args.workspaceRoot) : process.cwd();
   const appPath = args?.appDir
@@ -97,7 +105,7 @@ function inspectAppContract(args) {
   let mode = null;
   if (files["src/blueprint.json"]) {
     const bp = JSON.parse(fs.readFileSync(path.join(appPath, "src/blueprint.json"), "utf-8"));
-    mode = bp?.mode === "side-scroll-2d" ? "side-scroll-2d" : "grid-flow";
+    mode = detectMode(bp);
     const check = validateWorldBlueprint(bp);
     blueprintValid = check.valid;
     blueprintIssues = check.issues;

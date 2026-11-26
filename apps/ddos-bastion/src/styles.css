@@ -428,6 +428,10 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
 
 .overlay[hidden], .errors[hidden] { display: none; }
 
+.overlay .sheet:focus {
+  outline: none;
+}
+
 .overlay .sheet {
   min-width: 340px;
   max-width: min(460px, calc(100vw - 32px));
@@ -581,4 +585,5 @@ dialog.studio-modal[open] {
 }
 .studio-actions .studio-boss { border-color: rgba(236, 72, 153, 0.7); background: rgba(236, 72, 153, 0.18); color: #f9a8d4; }
 .studio-actions .studio-apply { border-color: var(--accent-healthy); background: var(--accent-healthy); color: var(--bg-canvas); }
-.studio-actions .studio-apply:disabled { opacity: 0.45; cursor: not-allowed; }
+.studio-actions .studio-apply:disabled,
+.studio-actions .studio-boss:disabled { opacity: 0.45; cursor: not-allowed; }

@@ -257,10 +257,11 @@ export function createGame(blueprint: ActionWorldBlueprint): ActionGame {
           const bp = blueprint.skills.find((s) => s.id === e.skillId);
           view.effects.rings.push({ x: e.x, y: e.y, radius: bp?.range ?? 180, colorId: e.skillId, bornMs: now });
         } else if (e.kind === "pierce_beam") {
+          const beamRange = blueprint.skills.find((s) => s.id === e.skillId)?.range ?? 0;
           view.effects.beams.push({
             x0: e.x,
             y0: e.y,
-            x1: e.x + e.facing * 520,
+            x1: e.x + e.facing * beamRange,
             y1: e.y,
             colorId: e.skillId,
             bornMs: now
@@ -335,6 +336,8 @@ export function createGame(blueprint: ActionWorldBlueprint): ActionGame {
   }
 
   function dispatch(cmd: ActionCommand): boolean {
+    // HALT freezes the field; casting would apply instant dash/nova damage to frozen enemies.
+    if (cmd.type === "CAST_SKILL" && view.speed === "pause") return false;
     const r = applyActionCommand(view.sim, cmd);
     if (!r.accepted) {
       const text = r.reason && r.reason.length > 0 ? r.reason : VOCAB.rejected;

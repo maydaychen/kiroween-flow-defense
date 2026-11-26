@@ -69,6 +69,12 @@
 
 ## 最近验证
 
+- `2026-11-26 08:27` `kiro-cli`（`claude-opus-5.5`）全量 P2 + 高价值 P3 修复、双视角交叉复审与实时 Chromium 冒烟验收通过：
+  - **Opus 5.5 审查与两轮修复**：针对只读审查发现的 `7 P2` 与关键 `P3` 逐项修复（`HALT` 暂停禁施法、长按跳跃死亡触发 350ms 后置防误触、深渊跌落扣 SLA 与出生脚下实体支撑校验、可达拾取物与 `theoreticalBudgetCeiling` 统计语义、WAF 光束射程与 POOL 无人机发射态阶数快照、无效 Studio JSON 阻断 Boss Demo、`.kiro/specs/ddos-bastion-platformer/` 规格文档补全与 `README.md` 音频说明对齐）；
+  - **双视角交叉复审收敛至 `0 P0 / 0 P1`（两轮止损）**：第 1 轮自身 Diff 审计 + `codex review --uncommitted` 发现 `5 P2 / 4 P3` 并由 `claude-opus-5.5` 全数修复；第 2 轮复审收敛至 **`0 P0 / 0 P1`**，按两轮止损保留 `4 P2 / 2 P3` 非阻塞极端边界项（拾取物 `28x28` 碰撞盒与中心点差异、高空 `y=10` 不可达拾取物理论上限标签、`8px` 小怪 `1400 px/s` 穿透 `8px` 平台、出生重叠浮点容差 `48.23 - 44`、`docs/MANUAL_QA.md` Boss 距离与声道措辞）；
+  - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：`4` 套 TypeScript 检查 `0` 错误、`pnpm test:core`（`21` 用例）、`pnpm test:apps`（`207` 用例）、`pnpm test:power`（双模 MCP 自测）、`pnpm validate:blueprints` 与 `dist-site/` 构建均通过；`packages/flow-defense-core/src/*.ts` 最大 `239` 行、`apps/ddos-bastion/src/*.ts` 最大 `443` 行、`power/scripts/*.mjs` 最大 `451` 行，`apps/crypt-warden/` 零改动，无本机绝对路径残留；
+  - **实时 Chromium 冒烟通过**（`http://localhost:4175/ddos-bastion/`，`1280x720`，`0` 控制台 / 页面 / 404 错误）：`HALT` 状态下按 `1` 无法触发 `Edge CDN`；长按 `KeyD` + `Space` 坠坑触发 `SLA BREACHED` 后继续按住并松开 `Space`，`3AM SRE POSTMORTEM` 弹窗保持开启未误触 Retry；重试进入 `Boss Arena Demo` 后释放 `3`（WAF `Lv.3`）与 `4`（POOL `Lv.2`）均正常冷却、追踪命中（`WEAK! -94`）并更新 `Syslog`。
+
 - `2026-11-26 00:47` 双游戏类型（Dual-Genre）全量门禁、Codex 两轮交叉审查与实时 Chromium 浏览器验收通过：
   - **工程护栏全过**：`apps/crypt-warden/` Git 差异为空（零回归）；`packages/flow-defense-core/src/*.ts` 均 `<= 240` 行（上限 `250`）；`apps/*/src/*.ts` 均 `<= 495` 行（`ddos-bastion` `<= 441` 行，上限 `500`）；零跨应用导入、零本机绝对路径；
   - **`pnpm check && pnpm build:site` 全量通过（退出码 `0`）**：`4` 套 TypeScript 检查 `0` 错误、`pnpm test:core`（`3` 文件 / `17` 用例）、`pnpm test:apps`（`9` 文件 / `137` 用例）、`pnpm test:power`（`9` 次双模 MCP 请求）、`pnpm validate:blueprints`（`crypt-warden` + `ddos-bastion` `mode=side-scroll-2d` `0` 警告）与 `dist-site/` 装配均通过；

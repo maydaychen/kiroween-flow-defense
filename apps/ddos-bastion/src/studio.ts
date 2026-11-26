@@ -16,29 +16,10 @@ export type ParseResult =
   | { ok: true; blueprint: ActionWorldBlueprint; summary: string }
   | { ok: false; error: string };
 
-function isNonEmptyString(value: unknown): boolean {
-  return typeof value === "string" && value.trim().length > 0;
-}
-
-/** Field checks beyond kernel validation: ensure skill/enemy labels and tags are well-formed. */
-function collectFieldIssues(bp: ActionWorldBlueprint): string[] {
-  const issues: string[] = [];
-  bp.skills.forEach((sk, i) => {
-    if (!isNonEmptyString(sk.name)) issues.push(`skills[${i}].name: must be a non-empty string`);
-  });
-  bp.enemyTypes.forEach((et, i) => {
-    const { weakTag, resistTag } = et as { weakTag?: unknown; resistTag?: unknown };
-    if (weakTag !== undefined && !isNonEmptyString(weakTag)) {
-      issues.push(`enemyTypes[${i}].weakTag: must be a non-empty string`);
-    }
-    if (resistTag !== undefined && !isNonEmptyString(resistTag)) {
-      issues.push(`enemyTypes[${i}].resistTag: must be a non-empty string`);
-    }
-  });
-  return issues;
-}
-
-/** Parses and strictly validates ActionWorldBlueprint JSON for the Live Blueprint Lab. */
+/**
+ * Parses and strictly validates ActionWorldBlueprint JSON for the Live Blueprint Lab.
+ * All field rules (names, weakTag/resistTag, bounds) live in the kernel's `validateActionBlueprint`.
+ */
 export function validateBlueprintJson(raw: string): ParseResult {
   let parsed: unknown;
   try {
@@ -56,11 +37,6 @@ export function validateBlueprintJson(raw: string): ParseResult {
     const preview = check.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join(" | ");
     const extra = check.issues.length > 3 ? ` (+${check.issues.length - 3} more)` : "";
     return { ok: false, error: `${preview}${extra}` };
-  }
-  const fieldIssues = collectFieldIssues(bp);
-  if (fieldIssues.length > 0) {
-    const more = fieldIssues.length > 3 ? ` (+${fieldIssues.length - 3} more)` : "";
-    return { ok: false, error: `${fieldIssues.slice(0, 3).join(" | ")}${more}` };
   }
   const summary = `VALID SPEC (${bp.physics.worldWidth}x${bp.physics.worldHeight}, ${bp.platforms.length} platforms, ${bp.skills.length} skills, ${bp.enemies.length} enemies)`;
   return { ok: true, blueprint: bp, summary };
@@ -107,7 +83,10 @@ export function createBlueprintStudio(
   const status = el("div", "studio-status", "", { role: "status", "aria-live": "polite" });
 
   const footer = el("div", "studio-actions");
-  const bossBtn = el("button", "studio-boss", "Boss Arena Demo", { type: "button" });
+  const bossBtn = el("button", "studio-boss", "Boss Arena Demo", {
+    type: "button",
+    title: "Runs the Boss Arena on the blueprint currently in the editor"
+  });
   const resetBtn = el("button", "studio-reset", "Reset Default", { type: "button" });
   const applyBtn = el("button", "studio-apply", "Validate & Apply", { type: "button" });
   footer.append(bossBtn, el("span", "spacer"), resetBtn, applyBtn);
@@ -124,11 +103,13 @@ export function createBlueprintStudio(
       status.className = "studio-status valid";
       status.textContent = res.summary;
       applyBtn.disabled = false;
+      bossBtn.disabled = false;
     } else {
       latestValid = null;
       status.className = "studio-status invalid";
-      status.textContent = res.error;
+      status.textContent = `${res.error} -- fix the JSON to enable Validate & Apply and Boss Arena Demo.`;
       applyBtn.disabled = true;
+      bossBtn.disabled = true;
     }
   };
 
@@ -161,7 +142,9 @@ export function createBlueprintStudio(
   });
 
   bossBtn.addEventListener("click", () => {
-    const target = latestValid ?? structuredClone(defaultBlueprint);
+    // Never silently fall back to the default world: the demo only runs the validated editor blueprint.
+    if (!latestValid) return;
+    const target = structuredClone(latestValid);
     dialog.close("boss");
     callbacks.onBossDemo(target);
   });

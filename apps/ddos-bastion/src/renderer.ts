@@ -129,23 +129,22 @@ function drawProjectiles(
   }
 }
 
-function drawOrbitingDrones(
+/** Draws an Elastic Worker Pool drone sprite on every live homing projectile in `sim.projectiles`. */
+function drawPoolDrones(
   ctx: CanvasRenderingContext2D,
   view: ActionGameView,
   cam: CameraState,
   tMs: number,
   reducedMotion: boolean
 ): void {
-  const poolSlot = view.sim.skills.find((s) => s.kind === "homing_volley");
-  if (!poolSlot || poolSlot.activeRemainingMs <= 0) return;
-  const px = view.sim.player.x + view.sim.player.width / 2 - cam.x;
-  const py = view.sim.player.y + view.sim.player.height / 2 - cam.y;
-  const count = poolSlot.level + 1;
-  for (let i = 0; i < count; i += 1) {
-    const a = (reducedMotion ? 0 : tMs / 320) + (i * Math.PI * 2) / count;
-    const dx = px + Math.cos(a) * 38;
-    const dy = py + Math.sin(a) * 26 - 10;
-    drawNode(ctx, poolSlot.id, dx, dy, 26, poolSlot.level, tMs, undefined, reducedMotion);
+  for (const pr of view.sim.projectiles) {
+    if (pr.owner !== "player" || pr.kind !== "homing" || !pr.skillId) continue;
+    const cx = pr.x + pr.width / 2 - cam.x;
+    const cy = pr.y + pr.height / 2 - cam.y;
+    if (cx < -80 || cx > cam.viewWidth + 80) continue;
+    // Prefer the cast-time tier so an upgrade mid-flight does not restyle drones already launched.
+    const level = pr.level ?? view.sim.skills.find((s) => s.id === pr.skillId)?.level ?? 1;
+    drawNode(ctx, pr.skillId, cx, cy, 26, level, tMs, undefined, reducedMotion);
   }
 }
 
@@ -197,7 +196,7 @@ function drawSkillEffects(
     ctx.restore();
   }
 
-  drawOrbitingDrones(ctx, view, cam, tMs, reducedMotion);
+  drawPoolDrones(ctx, view, cam, tMs, reducedMotion);
 }
 
 function drawPopups(ctx: CanvasRenderingContext2D, view: ActionGameView, cam: CameraState): void {

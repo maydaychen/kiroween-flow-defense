@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,102 +26,8 @@ const PLUGIN_ALLOWED_KEYS = new Set([
   "extensions"
 ]);
 
-const ACTION_BLUEPRINT_FIXTURE = {
-  id: "self-test-platformer",
-  title: "Self-Test 2D Action Stage",
-  domain: "test-platformer",
-  mode: "side-scroll-2d",
-  resources: {
-    budgetLabel: "Compute",
-    integrityLabel: "SLA %",
-    startingBudget: 120,
-    maxIntegrity: 100
-  },
-  physics: {
-    worldWidth: 1600,
-    worldHeight: 600,
-    gravity: 1450,
-    moveSpeed: 310,
-    jumpVelocity: -560,
-    maxFallSpeed: 820,
-    coyoteMs: 110,
-    jumpBufferMs: 120,
-    maxJumps: 2
-  },
-  spawn: { x: 80, y: 460 },
-  goal: { x: 1460, y: 420, width: 64, height: 80 },
-  platforms: [
-    { x: 0, y: 500, width: 1600, height: 100 },
-    { x: 320, y: 380, width: 240, height: 24 }
-  ],
-  skills: [
-    {
-      id: "edge_cdn",
-      name: "Edge CDN Dash",
-      kind: "dash_shield",
-      cooldownMs: 1400,
-      damage: 28,
-      damageTag: "cache",
-      range: 140,
-      durationMs: 260,
-      upgradeBaseCost: 60,
-      upgradeCostScale: 1.5,
-      upgradeDamageScale: 1.4,
-      maxLevel: 3
-    },
-    {
-      id: "rate_limiter",
-      name: "Throttle Nova",
-      kind: "slow_nova",
-      cooldownMs: 2200,
-      damage: 20,
-      damageTag: "throttle",
-      range: 180,
-      durationMs: 400,
-      slowFactor: 0.5,
-      slowDurationMs: 1600,
-      upgradeBaseCost: 70,
-      upgradeCostScale: 1.5,
-      upgradeDamageScale: 1.35,
-      maxLevel: 3
-    }
-  ],
-  enemyTypes: [
-    {
-      id: "bot_patrol",
-      name: "Bot Patrol",
-      behavior: "patrol",
-      maxHp: 50,
-      speed: 90,
-      contactDamage: 10,
-      reward: 20,
-      armor: 0,
-      weakTag: "cache",
-      width: 36,
-      height: 36
-    },
-    {
-      id: "stage_boss",
-      name: "Stage Boss",
-      behavior: "boss",
-      maxHp: 240,
-      speed: 75,
-      contactDamage: 20,
-      reward: 100,
-      armor: 2,
-      weakTag: "throttle",
-      width: 64,
-      height: 64
-    }
-  ],
-  enemies: [
-    { enemyTypeId: "bot_patrol", x: 420, y: 464, patrolMinX: 300, patrolMaxX: 600 },
-    { enemyTypeId: "stage_boss", x: 1260, y: 436, patrolMinX: 1120, patrolMaxX: 1420 }
-  ],
-  pickups: [
-    { x: 380, y: 340, value: 40, heal: 10 }
-  ]
-};
+const ACTION_TEMPLATE_PATH = path.join(powerRoot, "skills", "summon-defense-app", "templates", "action-blueprint.template.json");
+const ACTION_BLUEPRINT_FIXTURE = JSON.parse(fs.readFileSync(ACTION_TEMPLATE_PATH, "utf-8"));
 
 function assertManifestValid() {
   const pluginPath = path.join(powerRoot, "plugin.json");
@@ -278,8 +185,35 @@ async function testMcpServer() {
   const invalidActionPayload = JSON.parse(invalidActionResp.result.content[0].text);
   assert.equal(invalidActionPayload.valid, false);
   assert.ok(invalidActionPayload.issues.some((i) => i.code === "EMPTY_PLATFORMS"));
-  assert.ok(invalidActionPayload.issues.some((i) => i.code === "INVALID_PATROL_RANGE"));
+  assert.ok(invalidActionPayload.issues.some((i) => i.code === "INVALID_PATROL_MIN"));
   assert.ok(invalidActionPayload.issues.some((i) => i.code === "DUPLICATE_ENEMY_ID"));
+
+  const badWeakTag = structuredClone(ACTION_BLUEPRINT_FIXTURE);
+  badWeakTag.enemyTypes[0].weakTag = 99;
+  const badEnemyX = structuredClone(ACTION_BLUEPRINT_FIXTURE);
+  badEnemyX.enemies[0].x = 99999;
+  const semanticCases = [
+    [badWeakTag, "INVALID_WEAK_TAG", "enemyTypes[0].weakTag"],
+    [badEnemyX, "ENEMY_OUT_OF_BOUNDS", "enemies[0]"]
+  ];
+  let rpcId = 100;
+  for (const [blueprint, code, issuePath] of semanticCases) {
+    rpcId += 1;
+    const resp = await sendRpc(rpcId, "tools/call", { name: "validate_world_blueprint", arguments: { blueprint } });
+    assert.equal(resp.result?.isError, false);
+    const payload = JSON.parse(resp.result.content[0].text);
+    assert.equal(payload.valid, false, `${code} blueprint must be rejected`);
+    assert.ok(
+      payload.issues.some((i) => i.code === code && i.path === issuePath),
+      `expected ${code} at ${issuePath}, got ${JSON.stringify(payload.issues)}`
+    );
+  }
+
+  const templateActionResp = await sendRpc(120, "tools/call", {
+    name: "validate_world_blueprint",
+    arguments: { blueprintPath: ACTION_TEMPLATE_PATH }
+  });
+  assert.equal(JSON.parse(templateActionResp.result.content[0].text).valid, true, "action template must validate");
 
   const balanceActionResp = await sendRpc(8, "tools/call", {
     name: "analyze_wave_balance",
@@ -291,6 +225,51 @@ async function testMcpServer() {
   assert.equal(balanceActionPayload.mode, "side-scroll-2d");
   assert.equal(balanceActionPayload.skillEfficiency.length, 2);
   assert.equal(balanceActionPayload.stageSummary.bossCount, 1);
+  assert.equal(balanceActionPayload.stageSummary.embeddedPickupCount, 0);
+  assert.equal(
+    balanceActionPayload.stageSummary.totalAvailableBudget,
+    balanceActionPayload.stageSummary.theoreticalBudgetCeiling,
+    "with no embedded pickups the reachable budget equals the theoretical ceiling"
+  );
+
+  // A platform below worldHeight (inside the pit-death zone) must not count as spawn ground.
+  const pitGround = structuredClone(ACTION_BLUEPRINT_FIXTURE);
+  pitGround.platforms = [
+    { x: 0, y: pitGround.physics.worldHeight + 10, width: 400, height: 40 },
+    { x: 600, y: 500, width: 1000, height: 100 }
+  ];
+  const pitGroundResp = await sendRpc(140, "tools/call", { name: "validate_world_blueprint", arguments: { blueprint: pitGround } });
+  const pitGroundPayload = JSON.parse(pitGroundResp.result.content[0].text);
+  assert.ok(pitGroundPayload.issues.some((i) => i.code === "SPAWN_NO_GROUND"), "below-world platform must not support spawn");
+
+  // A huge platform array must validate without a Math.min spread RangeError.
+  const hugePlatforms = structuredClone(ACTION_BLUEPRINT_FIXTURE);
+  for (let i = 0; i < 200000; i += 1) hugePlatforms.platforms.push({ x: 1500, y: 60, width: 10, height: 24 });
+  const hugeResp = await sendRpc(141, "tools/call", { name: "validate_world_blueprint", arguments: { blueprint: hugePlatforms } });
+  assert.equal(hugeResp.result?.isError, false, "large platform arrays must not throw");
+  assert.equal(JSON.parse(hugeResp.result.content[0].text).valid, true);
+
+  // Pickups sealed inside solid platforms are excluded from the reachable budget and flagged.
+  const embedded = structuredClone(ACTION_BLUEPRINT_FIXTURE);
+  embedded.pickups.push({ x: 800, y: 550, value: 500 });
+  const embeddedResp = await sendRpc(142, "tools/call", { name: "analyze_wave_balance", arguments: { blueprint: embedded } });
+  const embeddedSummary = JSON.parse(embeddedResp.result.content[0].text);
+  assert.equal(embeddedSummary.stageSummary.embeddedPickupCount, 1);
+  assert.equal(embeddedSummary.stageSummary.reachablePickupBudget, embeddedSummary.stageSummary.pickupBudgetTotal - 500);
+  assert.equal(embeddedSummary.stageSummary.theoreticalBudgetCeiling - embeddedSummary.stageSummary.totalAvailableBudget, 500);
+  assert.ok(embeddedSummary.warnings.some((w) => w.includes("inside solid platforms")));
+
+  // maxLevel 1 everywhere: nothing to buy, so the ratio is 0 and no tight-budget warning fires.
+  const noUpgrades = structuredClone(ACTION_BLUEPRINT_FIXTURE);
+  for (const s of noUpgrades.skills) s.maxLevel = 1;
+  noUpgrades.resources.startingBudget = 0;
+  noUpgrades.pickups = [];
+  for (const et of noUpgrades.enemyTypes) et.reward = 0;
+  const noUpgradesResp = await sendRpc(143, "tools/call", { name: "analyze_wave_balance", arguments: { blueprint: noUpgrades } });
+  const noUpgradesPayload = JSON.parse(noUpgradesResp.result.content[0].text);
+  assert.equal(noUpgradesPayload.stageSummary.totalUpgradeCostAllSkills, 0);
+  assert.equal(noUpgradesPayload.stageSummary.upgradeBudgetRatio, 0);
+  assert.ok(!noUpgradesPayload.warnings.some((w) => w.includes("upgrade")), JSON.stringify(noUpgradesPayload.warnings));
 
   const bastionContractResp = await sendRpc(9, "tools/call", {
     name: "inspect_app_contract",
@@ -299,7 +278,21 @@ async function testMcpServer() {
   assert.equal(bastionContractResp.result?.isError, false);
   const bastionContract = JSON.parse(bastionContractResp.result.content[0].text);
   assert.equal(bastionContract.exists, true);
+  assert.equal(bastionContract.mode, "side-scroll-2d");
+  assert.equal(bastionContract.blueprintValid, true);
   assert.ok(Array.isArray(bastionContract.missing));
+
+  const unknownAppDir = fs.mkdtempSync(path.join(os.tmpdir(), "flow-defense-unknown-mode-"));
+  try {
+    fs.mkdirSync(path.join(unknownAppDir, "src"));
+    fs.writeFileSync(path.join(unknownAppDir, "src", "blueprint.json"), JSON.stringify({ id: "x", mode: "hex-grid" }));
+    const unknownResp = await sendRpc(130, "tools/call", { name: "inspect_app_contract", arguments: { appDir: unknownAppDir } });
+    const unknownPayload = JSON.parse(unknownResp.result.content[0].text);
+    assert.equal(unknownPayload.mode, "unknown", "unrecognized blueprint mode must not be reported as grid-flow");
+    assert.equal(unknownPayload.blueprintValid, false);
+  } finally {
+    fs.rmSync(unknownAppDir, { recursive: true, force: true });
+  }
 
   child.stdin.end();
   const exitCode = await new Promise((resolve) => child.on("close", resolve));

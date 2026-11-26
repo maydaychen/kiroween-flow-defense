@@ -1,0 +1,136 @@
+{
+  "id": "template-action-world",
+  "title": "Starter Side-Scroll Stage",
+  "domain": "custom-platformer",
+  "mode": "side-scroll-2d",
+  "resources": {
+    "budgetLabel": "Compute",
+    "integrityLabel": "SLA %",
+    "startingBudget": 200,
+    "maxIntegrity": 100
+  },
+  "physics": {
+    "worldWidth": 1600,
+    "worldHeight": 600,
+    "gravity": 1450,
+    "moveSpeed": 310,
+    "jumpVelocity": -560,
+    "maxFallSpeed": 820,
+    "coyoteMs": 110,
+    "jumpBufferMs": 120,
+    "maxJumps": 2
+  },
+  "spawn": {
+    "x": 80,
+    "y": 456
+  },
+  "goal": {
+    "x": 1460,
+    "y": 420,
+    "width": 64,
+    "height": 80
+  },
+  "platforms": [
+    {
+      "x": 0,
+      "y": 500,
+      "width": 1600,
+      "height": 100
+    },
+    {
+      "x": 320,
+      "y": 380,
+      "width": 240,
+      "height": 24
+    }
+  ],
+  "skills": [
+    {
+      "id": "edge_cdn",
+      "name": "Edge CDN Dash",
+      "kind": "dash_shield",
+      "cooldownMs": 1400,
+      "damage": 28,
+      "damageTag": "cache",
+      "range": 140,
+      "durationMs": 260,
+      "upgradeBaseCost": 60,
+      "upgradeCostScale": 1.5,
+      "upgradeDamageScale": 1.4,
+      "maxLevel": 3
+    },
+    {
+      "id": "rate_limiter",
+      "name": "Throttle Nova",
+      "kind": "slow_nova",
+      "cooldownMs": 2200,
+      "damage": 20,
+      "damageTag": "throttle",
+      "range": 180,
+      "durationMs": 400,
+      "slowFactor": 0.5,
+      "slowDurationMs": 1600,
+      "upgradeBaseCost": 70,
+      "upgradeCostScale": 1.5,
+      "upgradeDamageScale": 1.35,
+      "maxLevel": 3
+    }
+  ],
+  "enemyTypes": [
+    {
+      "id": "bot_patrol",
+      "name": "Bot Patrol",
+      "behavior": "patrol",
+      "maxHp": 50,
+      "speed": 90,
+      "contactDamage": 10,
+      "reward": 20,
+      "armor": 0,
+      "weakTag": "cache",
+      "width": 36,
+      "height": 36
+    },
+    {
+      "id": "stage_boss",
+      "name": "Stage Boss",
+      "behavior": "boss",
+      "maxHp": 240,
+      "speed": 75,
+      "contactDamage": 20,
+      "reward": 100,
+      "armor": 2,
+      "weakTag": "throttle",
+      "width": 64,
+      "height": 64
+    }
+  ],
+  "enemies": [
+    {
+      "enemyTypeId": "bot_patrol",
+      "x": 420,
+      "y": 464,
+      "patrolMinX": 300,
+      "patrolMaxX": 600
+    },
+    {
+      "enemyTypeId": "stage_boss",
+      "x": 1260,
+      "y": 436,
+      "patrolMinX": 1120,
+      "patrolMaxX": 1420
+    }
+  ],
+  "pickups": [
+    {
+      "x": 380,
+      "y": 340,
+      "value": 40,
+      "heal": 10
+    },
+    {
+      "x": 900,
+      "y": 440,
+      "value": 60
+    }
+  ]
+}

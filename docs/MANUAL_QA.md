@@ -33,36 +33,42 @@ Setup: run `pnpm dev:crypt` (`http://localhost:5173`) or `pnpm dev:bastion` (`ht
 
 ## DDoS Bastion
 
+DDoS Bastion is a `side-scroll-2d` action platformer: the hero runs a `3600x640` three-zone NOC corridor and casts four upgradable cloud skills.
+
 | # | Action | Expected result | Pass/Fail |
 | --- | --- | --- | --- |
-| 1 | Open the page at 1280x720 | The NOC rack grid and HUD appear on the first frame with no login or loading screen. The page does not scroll. | |
-| 2 | Press `1` to `4`, then move the pointer over the grid | A probe with a ghost module follows the pointer. A range circle and an integer Coverage_Count show on free cells. | |
-| 3 | Hover a reserved switch cell or a link-trace cell | No Coverage_Count shows, and clicking does not place a device. | |
-| 4 | Click a free cell with enough Compute | A device appears with its `CDN`, `LIM`, `WAF`, or `POOL` code. Compute drops, and a syslog line is added. | |
-| 5 | Click a free cell with too little Compute | The cell stays empty, Compute is unchanged, and the toast "Runbook rejected that action." (or the Kernel reason) shows for about 3 seconds. | |
-| 6 | Click a placed device | The range circle appears, and the telemetry inspector shows level, damage, kills, targeting, `Upgrade`, and `Decommission`. | |
-| 7 | Press `Escape` | The armed build and selection clear. | |
-| 8 | Click `first`, `strongest`, `closest` in the inspector | The active mode highlights, and the device targets accordingly. | |
-| 9 | Click `Upgrade` | The level rises and Compute drops by the shown cost. At max level the button reads "MAX LEVEL". | |
-| 10 | Click `Decommission` | The device disappears and Compute rises by the shown refund (70% of the total invested, rounded down). | |
-| 11 | Click `TRIGGER TRAFFIC SURGE` | Packets run along the link traces as dashes. Beams in a color per device, rings, the throttle zone, and `+reward` popups show during the wave. | |
-| 12 | Let an anomaly reach an origin | The core cluster at `(13,2)` or `(13,6)` flashes, and the SLA border flashes for about 600 ms. | |
-| 13 | Drop SLA % to 30% or lower | The SLA border pulses about once per second. | |
-| 14 | Switch speed to `2x`, then `HALT` | Motion doubles, then freezes, and the packet dashes stop moving on `HALT`. | |
-| 15 | Click the mute toggle, then trigger a wave. Listen for the faint server-room airflow and rack hum before muting | The toggle reads `muted`. The master fades out within 100 ms, the atmosphere bed fades with it, and no sound plays. Click again: `sound on`, sound returns, and the bed fades back in softly. | |
-| 16 | Listen during a wave with headphones. Deploy devices at the far left and far right, decommission one, upgrade one, then play through `INCIDENT RESOLVED` and `SLA BREACHED` | Sound starts only after the first click or key press. The four devices sound different, `POOL` differs from the others, and shots pan toward their target column. A deploy is a short rack latch, a breach is a two-tone telemetry alert from the right side, `wave_started` is a low surge sweep with a ping, upgrades play a rising two-note pluck, decommissioning plays a power-down sweep, and a cleared wave plays a distinct bright confirmation. Neutralized packets are faint blips, resolved is a warm chord, and breached is a heavy power-down cadence. Nothing is harsh or fatiguing, and the atmosphere bed stays far below the effects. | |
-| 17 | Clear all five waves | The Run_Overlay shows `INCIDENT RESOLVED`, score, SLA, waves cleared, and eliminations. | |
-| 18 | Let SLA % reach 0 | The Run_Overlay shows `SLA BREACHED`. | |
-| 19 | Click `RETRY INCIDENT` | The run resets to wave 1 with starting Compute and SLA, and the overlay closes. | |
-| 20 | Resize the window to 1024 px wide | Secondary labels hide cleanly, and the top bar wraps only if needed. All top-bar controls and the battlefield stay visible and unclipped, and the page does not scroll horizontally. | |
-| 21 | Use a browser zoom or a high-DPI display | The canvas stays crisp, with no stretched or blurry drawing. | |
-| 22 | Inspect Next-Wave Intel, Blueprint Lab & SRE Postmortem | Next-Wave Intel displays anomaly sprites and `Weak:`/`Res:` tags; `Blueprint` validates live JSON (`Validate & Apply` hot-reloads Compute, `Play Boss Wave 5 Demo` triggers SYN Tsunami); finished runs show INC-ID, Incident Duration, MVP appliance, and working `Copy Postmortem (.md)`. | |
+| 1 | Open the page at 1280x720 | The parallax NOC corridor, the hero on the spawn platform, and the HUD appear on the first frame with no login or loading screen. The page does not scroll. | |
+| 2 | Press `D` / `Right`, then `A` / `Left` | The run starts on the first move, the hero runs and faces each direction, and the camera follows with a slight look-ahead. | |
+| 3 | Press `Space` (or `W` / `Up`), then press it again mid-air | The hero jumps, then double-jumps. A third press in the air does nothing. Releasing early gives a shorter hop. | |
+| 4 | Land on a Bot Scraper from above | `STOMP! -<n>` shows, the hero bounces, and a double-jump is available again after the bounce. | |
+| 5 | Walk into an anomaly from the side | `SLA %` drops, the border flashes for about 600 ms, the hero is knocked back and blinks while briefly invulnerable, and a `[BREACH]` Syslog line is added. | |
+| 6 | Press `1` to `4` | `CDN` dashes forward with a shield, `LIM` emits a slow nova ring, `WAF` fires a pierce beam whose streak length matches the skill range, and `POOL` launches homing drones that fly from the hero to targets. Each card shows its cooldown sweep. | |
+| 7 | Press a skill key again while it is cooling down | The cast is refused, and the toast shows the Kernel reason (or "Runbook rejected that action.") for about 3 seconds. | |
+| 8 | Hit an enemy with its weak or resisted tag | `WEAK! -<n>` or `RESIST -<n>` shows above the enemy. | |
+| 9 | Collect pickups | Compute rises by the pickup value, healing pickups restore `SLA %`, and a `+<value>` popup shows. | |
+| 10 | Press `Shift+1` (or click `UP <cost>`) with enough Compute | The skill rises from `Lv.1` to `Lv.2`, Compute drops by the shown cost, the card sprite evolves, an upgrade burst plays, and a `[SCALE]` Syslog line is added. At `Lv.3` the button reads `MAX`. | |
+| 11 | Hold `Shift+1` or `1` down for 2 seconds | Only one upgrade or cast happens. Key auto-repeat does not upgrade again or add more Syslog lines. | |
+| 12 | Click `HALT`, then press `1` to `4` | Motion freezes, and no skill casts or deals damage while halted. Click `1x` and casts work again. | |
+| 13 | Switch speed to `2x` | Motion doubles. | |
+| 14 | Reach Zone 03 (`ORIGIN CORE ARENA`) | The banner reads `ALERT // SYN TSUNAMI BOSS ENGAGED`, the SYN Flood Tsunami gets a boss HP bar, and it fires bolts. Touching the Origin Core goal while the boss is alive does not end the run. | |
+| 15 | Drop SLA % to 30% or lower | The SLA border pulses about once per second. | |
+| 16 | Fall into a pit | The run ends with `SLA BREACHED`, and Syslog reports the fall into the rack abyss. | |
+| 17 | Defeat the boss, then touch the Origin Core goal | The Run_Overlay shows `INCIDENT RESOLVED` with the 3 AM SRE Postmortem: INC-ID, score, SLA, boss status, anomalies mitigated, incident duration, Compute invested, and MVP Cloud Skill. | |
+| 18 | Die while holding `Space`, keep holding for a second, then release | The overlay stays open on the Postmortem. `RETRY INCIDENT` gets focus only after `Space` is released, and the release does not activate it. | |
+| 19 | Click `Copy Postmortem (.md)`, then `RETRY INCIDENT` | The button reads `Copied .md!` and the clipboard holds a Markdown table. Retry restarts the run at the spawn with starting Compute and SLA, and the overlay closes. | |
+| 20 | Click `Boss Arena Demo` in the top bar | The hero appears outside the boss arena with `Lv.2`/`Lv.3` skills ready, and the boss engages. `RETRY INCIDENT` after this run restarts the demo. | |
+| 21 | Click `Blueprint`, then type invalid JSON | The status line shows the exact error, and both `Validate & Apply` and `Boss Arena Demo` are disabled. Fix the JSON: both re-enable, `Validate & Apply` hot-reloads the edited world, and `Boss Arena Demo` runs the edited world. | |
+| 22 | Inspect the intel bar | It shows the current zone and each anomaly's sprite with `Weak:` / `Res:` tags. | |
+| 23 | Click the mute toggle, then play. Listen for the BGM loop before muting | The toggle reads `muted`, the master fades out within 100 ms, and no sound plays. Click again: `sound on`, and sound returns. | |
+| 24 | Listen with headphones during a full run | Sound starts only after the first click or key press. Jumps and stomps are short procedural synth cues. Landing, pickups, the four skill casts, upgrades, eliminations, damage, boss engagement, victory, and defeat use the CC0 sample bank, panned toward the screen position. The Gemini BGM ducks on damage and endings. Nothing is harsh or fatiguing. | |
+| 25 | Resize the window to 1024 px wide | Secondary labels hide cleanly, and the top bar wraps only if needed. All top-bar controls and the stage stay visible and unclipped, and the page does not scroll horizontally. | |
+| 26 | Use a browser zoom or a high-DPI display | The canvas stays crisp, with no stretched or blurry drawing. | |
 
 ## Both apps
 
 | # | Action | Expected result | Pass/Fail |
 | --- | --- | --- | --- |
 | 1 | Open the browser console during a full run | No errors or warnings. | |
-| 2 | Switch to another tab during a wave, then return | The game resumes without a large time jump (a single frame advances at most a capped delta). | |
+| 2 | Switch to another tab during a wave or run, then return | The game resumes without a large time jump (a single frame advances at most a capped delta). | |
 | 3 | Run `pnpm build`, then `pnpm preview:crypt` (`http://localhost:4173`) and `pnpm preview:bastion` (`http://localhost:4174`) | Both production builds load and play the same as the dev servers. | |
 | 4 | Run `pnpm build:site`, then `pnpm preview:site` (`http://localhost:4175`) | Unified Showcase Portal loads with zero 404s, working `./crypt-warden/` and `./ddos-bastion/` links, `Copy Kiro Prompt` feedback, and zero horizontal scroll at 1280x720 and 1024x768. | |

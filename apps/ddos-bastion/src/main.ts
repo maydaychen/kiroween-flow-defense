@@ -4,6 +4,7 @@ import "./styles.css";
 import rawBlueprint from "./blueprint.json";
 import { BASTION_AUDIO, createAudio, type AudioEngine } from "./audio";
 import { BASTION_SAMPLES } from "./audio-samples";
+import { canCastSkills, handleSkillKey } from "./controls";
 import { createGame } from "./game";
 import { createHud, showBlueprintErrors, type Hud } from "./hud";
 import { createRenderer, type Renderer } from "./renderer";
@@ -33,12 +34,6 @@ function isInteractiveControl(target: EventTarget | null): boolean {
   return target.closest("button, a, summary, [role='button'], [role='radio']") !== null;
 }
 
-function digitSlotFromEvent(e: KeyboardEvent): number | null {
-  if (e.code >= "Digit1" && e.code <= "Digit4") return Number(e.code.slice(5));
-  if (e.key >= "1" && e.key <= "4") return Number(e.key);
-  return null;
-}
-
 function boot(): void {
   const root = document.getElementById("app");
   if (!root) return;
@@ -52,6 +47,8 @@ function boot(): void {
 
   let session: Session | null = null;
   const keys: KeyState = { left: false, right: false, jumpHeld: false };
+  // Physical jump keys currently held (by e.code), so releasing W while Space is still down keeps jumpHeld.
+  const jumpKeys = new Set<string>();
 
   const syncKeys = (jumpPressed: boolean): void => {
     if (!session) return;
@@ -70,6 +67,7 @@ function boot(): void {
   const resetKeys = (): void => {
     keys.left = false;
     keys.right = false;
+    jumpKeys.clear();
     keys.jumpHeld = false;
     syncKeys(false);
   };
@@ -108,6 +106,7 @@ function boot(): void {
 
     const hud = createHud(root!, blueprint, {
       castSkill: (index) => {
+        if (!canCastSkills(game)) return;
         if (game.view.sim.phase === "idle") game.startRun();
         game.castSkill(index);
       },
@@ -126,6 +125,7 @@ function boot(): void {
         audio.setMuted(!audio.muted);
         hud.setMuted(audio.muted);
       },
+      isJumpHeld: () => keys.jumpHeld,
       retry: () => {
         resetKeys();
         s.renderer.reset();
@@ -159,15 +159,8 @@ function boot(): void {
   window.addEventListener("keydown", (e) => {
     if (!session || studio.isOpen() || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
 
-    const slot = digitSlotFromEvent(e);
-    if (slot !== null) {
+    if (handleSkillKey(e, session.game) !== "none") {
       e.preventDefault();
-      if (e.shiftKey) {
-        session.game.upgradeSkill(slot);
-      } else {
-        if (session.game.view.sim.phase === "idle") session.game.startRun();
-        session.game.castSkill(slot);
-      }
       return;
     }
 
@@ -183,8 +176,9 @@ function boot(): void {
       syncKeys(false);
     } else if ((code === "KeyW" || code === "Space" || key === "ArrowUp") && !(code === "Space" && isInteractiveControl(e.target))) {
       e.preventDefault();
-      const firstPress = !keys.jumpHeld && !e.repeat;
-      keys.jumpHeld = true;
+      const firstPress = jumpKeys.size === 0 && !e.repeat;
+      jumpKeys.add(code || key);
+      keys.jumpHeld = jumpKeys.size > 0;
       syncKeys(firstPress);
     }
   });
@@ -200,7 +194,8 @@ function boot(): void {
       keys.right = false;
       syncKeys(false);
     } else if (code === "KeyW" || code === "Space" || key === "ArrowUp") {
-      keys.jumpHeld = false;
+      jumpKeys.delete(code || key);
+      keys.jumpHeld = jumpKeys.size > 0;
       syncKeys(false);
     }
   });

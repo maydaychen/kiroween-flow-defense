@@ -8,6 +8,8 @@ import { computeActualDamage } from "./combat.js";
 
 export const PLAYER_WIDTH = 34;
 export const PLAYER_HEIGHT = 44;
+/** Upper bound of one fixed physics substep; validators use it for the anti-tunneling fall-speed bound. */
+export const MAX_ACTION_SUBSTEP_MS = 16;
 const STOMP_RAW_DAMAGE = 25;
 const INVULN_DURATION_MS = 900;
 
@@ -194,9 +196,10 @@ export function stepPlayerPhysics(
   }
 
   if (p.y > physics.worldHeight + 32) {
+    const lost = next.integrity;
     next.integrity = 0;
     next.phase = "defeat";
-    events.push({ type: "player_damaged", damage: Math.max(1, next.blueprint.resources.maxIntegrity), integrityRemaining: 0, source: "pit" });
+    events.push({ type: "player_damaged", damage: lost, integrityRemaining: 0, source: "pit" });
     events.push({ type: "defeat", reason: "pit_fall" });
   }
 

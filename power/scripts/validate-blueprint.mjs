@@ -1,27 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { analyzeActionBalance, formatActionReport, validateActionBlueprint } from "./validate-action.mjs";
+import { isFiniteNum, isIntInRange, isNonEmptyString, isRecord, validateResources } from "./validate-shared.mjs";
+
+export { analyzeActionBalance, validateActionBlueprint } from "./validate-action.mjs";
 
 const MIN_GRID = 4;
 const MAX_GRID = 64;
-const VALID_SKILL_KINDS = new Set(["dash_shield", "slow_nova", "pierce_beam", "homing_volley"]);
-const VALID_ENEMY_BEHAVIORS = new Set(["patrol", "charger", "turret", "boss"]);
-
-function isRecord(v) {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-function isNonEmptyString(v) {
-  return typeof v === "string" && v.trim().length > 0;
-}
-
-function isFiniteNum(v) {
-  return typeof v === "number" && Number.isFinite(v);
-}
-
-function isIntInRange(v, min, max) {
-  return typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
-}
+const KNOWN_MODES = new Set(["grid-flow", "side-scroll-2d"]);
 
 function expandRoute(waypoints) {
   if (!Array.isArray(waypoints) || waypoints.length === 0) return [];
@@ -42,242 +29,6 @@ function expandRoute(waypoints) {
   return cells;
 }
 
-function validateResources(res, push) {
-  if (
-    !isRecord(res) ||
-    !isNonEmptyString(res.budgetLabel) ||
-    !isNonEmptyString(res.integrityLabel) ||
-    !isFiniteNum(res.startingBudget) || res.startingBudget < 0 ||
-    !isIntInRange(res.maxIntegrity, 1, 10000)
-  ) {
-    push("INVALID_RESOURCES", "resources", "resources must define labels, startingBudget >= 0, and maxIntegrity >= 1.");
-  }
-}
-
-function validateRect(raw, fieldPath, code, push) {
-  if (
-    !isRecord(raw) ||
-    !isFiniteNum(raw.x) ||
-    !isFiniteNum(raw.y) ||
-    !isFiniteNum(raw.width) || raw.width <= 0 ||
-    !isFiniteNum(raw.height) || raw.height <= 0
-  ) {
-    push(code, fieldPath, `${fieldPath} must define finite x, y and positive width, height.`);
-    return false;
-  }
-  return true;
-}
-
-/** Validates an ActionWorldBlueprint (mode === "side-scroll-2d") JSON object. */
-export function validateActionBlueprint(bp) {
-  const issues = [];
-  const push = (code, fieldPath, message) => issues.push({ code, path: fieldPath, message });
-
-  if (!isRecord(bp)) {
-    push("INVALID_ROOT", "", "ActionWorldBlueprint must be a JSON object.");
-    return { valid: false, issues, metrics: null };
-  }
-  if (!isNonEmptyString(bp.id) || !isNonEmptyString(bp.title) || !isNonEmptyString(bp.domain)) {
-    push("INVALID_METADATA", "metadata", "Blueprint id, title, and domain are required.");
-  }
-  if (bp.mode !== "side-scroll-2d") {
-    push("INVALID_MODE", "mode", "mode must be 'side-scroll-2d'.");
-  }
-  validateResources(bp.resources, push);
-
-  let worldDims = null;
-  const phys = bp.physics;
-  if (!isRecord(phys)) {
-    push("INVALID_PHYSICS", "physics", "physics must be an object.");
-  } else {
-    if (
-      !isFiniteNum(phys.worldWidth) || phys.worldWidth < 200 ||
-      !isFiniteNum(phys.worldHeight) || phys.worldHeight < 200 ||
-      !isFiniteNum(phys.gravity) || phys.gravity <= 0 ||
-      !isFiniteNum(phys.moveSpeed) || phys.moveSpeed <= 0 ||
-      !isFiniteNum(phys.jumpVelocity) || phys.jumpVelocity >= 0 ||
-      !isFiniteNum(phys.maxFallSpeed) || phys.maxFallSpeed <= 0 ||
-      !isFiniteNum(phys.coyoteMs) || phys.coyoteMs < 0 ||
-      !isFiniteNum(phys.jumpBufferMs) || phys.jumpBufferMs < 0 ||
-      !isIntInRange(phys.maxJumps, 1, 5)
-    ) {
-      push(
-        "INVALID_PHYSICS_STATS",
-        "physics",
-        "physics requires positive dimensions/gravity/speeds, negative jumpVelocity, and maxJumps in [1, 5]."
-      );
-    }
-    if (isFiniteNum(phys.worldWidth) && isFiniteNum(phys.worldHeight)) {
-      worldDims = { worldWidth: phys.worldWidth, worldHeight: phys.worldHeight };
-    }
-  }
-
-  if (!isRecord(bp.spawn) || !isFiniteNum(bp.spawn.x) || !isFiniteNum(bp.spawn.y)) {
-    push("INVALID_SPAWN", "spawn", "spawn must define finite x and y.");
-  } else if (worldDims && (bp.spawn.x < 0 || bp.spawn.x > worldDims.worldWidth || bp.spawn.y < 0 || bp.spawn.y > worldDims.worldHeight)) {
-    push("SPAWN_OUT_OF_BOUNDS", "spawn", "spawn must lie within world bounds.");
-  }
-
-  if (validateRect(bp.goal, "goal", "INVALID_GOAL", push) && worldDims) {
-    if (bp.goal.x < 0 || bp.goal.y < 0 || bp.goal.x + bp.goal.width > worldDims.worldWidth || bp.goal.y + bp.goal.height > worldDims.worldHeight) {
-      push("GOAL_OUT_OF_BOUNDS", "goal", "goal rect must lie within world bounds.");
-    }
-  }
-
-  if (!Array.isArray(bp.platforms) || bp.platforms.length === 0) {
-    push("EMPTY_PLATFORMS", "platforms", "At least one platform is required.");
-  } else {
-    bp.platforms.forEach((plat, idx) => validateRect(plat, `platforms[${idx}]`, "INVALID_PLATFORM", push));
-  }
-
-  const skillIds = new Set();
-  if (!Array.isArray(bp.skills) || bp.skills.length === 0) {
-    push("EMPTY_SKILLS", "skills", "At least one skill is required.");
-  } else {
-    bp.skills.forEach((skill, idx) => {
-      const p = `skills[${idx}]`;
-      if (
-        !isRecord(skill) ||
-        !isNonEmptyString(skill.id) ||
-        !isNonEmptyString(skill.name) ||
-        !isNonEmptyString(skill.damageTag) ||
-        !isNonEmptyString(skill.kind) ||
-        !VALID_SKILL_KINDS.has(skill.kind)
-      ) {
-        push("INVALID_SKILL", p, "Skill must define id, name, damageTag, and valid kind.");
-        return;
-      }
-      if (skillIds.has(skill.id)) push("DUPLICATE_SKILL_ID", `${p}.id`, `Duplicate skill id '${skill.id}'.`);
-      skillIds.add(skill.id);
-      if (
-        !isFiniteNum(skill.cooldownMs) || skill.cooldownMs <= 0 ||
-        !isFiniteNum(skill.damage) || skill.damage <= 0 ||
-        !isFiniteNum(skill.range) || skill.range <= 0 ||
-        !isFiniteNum(skill.durationMs) || skill.durationMs <= 0 ||
-        !isFiniteNum(skill.upgradeBaseCost) || skill.upgradeBaseCost <= 0 ||
-        !isFiniteNum(skill.upgradeCostScale) || skill.upgradeCostScale < 1 ||
-        !isFiniteNum(skill.upgradeDamageScale) || skill.upgradeDamageScale < 1 ||
-        !isIntInRange(skill.maxLevel, 1, 10)
-      ) {
-        push("INVALID_SKILL_STATS", p, "Skill combat and upgrade stats must be finite positive numbers.");
-      }
-      if (skill.slowFactor !== undefined && (!isFiniteNum(skill.slowFactor) || skill.slowFactor <= 0 || skill.slowFactor > 1)) {
-        push("INVALID_SLOW_FACTOR", `${p}.slowFactor`, "slowFactor must be in (0, 1].");
-      }
-      if (skill.slowDurationMs !== undefined && (!isFiniteNum(skill.slowDurationMs) || skill.slowDurationMs < 0)) {
-        push("INVALID_SLOW_DURATION", `${p}.slowDurationMs`, "slowDurationMs must be >= 0.");
-      }
-    });
-  }
-
-  const enemyTypeMap = new Map();
-  if (!Array.isArray(bp.enemyTypes) || bp.enemyTypes.length === 0) {
-    push("EMPTY_ENEMY_TYPES", "enemyTypes", "At least one enemyType is required.");
-  } else {
-    bp.enemyTypes.forEach((et, idx) => {
-      const p = `enemyTypes[${idx}]`;
-      if (
-        !isRecord(et) ||
-        !isNonEmptyString(et.id) ||
-        !isNonEmptyString(et.name) ||
-        !isNonEmptyString(et.behavior) ||
-        !VALID_ENEMY_BEHAVIORS.has(et.behavior)
-      ) {
-        push("INVALID_ENEMY_TYPE", p, "Enemy type must define id, name, and valid behavior.");
-        return;
-      }
-      if (enemyTypeMap.has(et.id)) push("DUPLICATE_ENEMY_TYPE_ID", `${p}.id`, `Duplicate enemyType id '${et.id}'.`);
-      enemyTypeMap.set(et.id, et);
-      if (
-        !isFiniteNum(et.maxHp) || et.maxHp <= 0 ||
-        !isFiniteNum(et.speed) || et.speed < 0 ||
-        !isFiniteNum(et.contactDamage) || et.contactDamage < 0 ||
-        !isFiniteNum(et.reward) || et.reward < 0 ||
-        !isFiniteNum(et.armor) || et.armor < 0 ||
-        !isFiniteNum(et.width) || et.width <= 0 ||
-        !isFiniteNum(et.height) || et.height <= 0
-      ) {
-        push("INVALID_ENEMY_STATS", p, "Enemy type stats and dimensions must be finite non-negative/positive.");
-      }
-    });
-  }
-
-  let bossCount = 0;
-  const enemyInstanceIds = new Set();
-  if (!Array.isArray(bp.enemies)) {
-    push("INVALID_ENEMIES", "enemies", "enemies must be an array.");
-  } else {
-    bp.enemies.forEach((sp, idx) => {
-      const p = `enemies[${idx}]`;
-      if (!isRecord(sp) || !isNonEmptyString(sp.enemyTypeId) || !isFiniteNum(sp.x) || !isFiniteNum(sp.y)) {
-        push("INVALID_ENEMY_SPAWN", p, "Enemy spawn requires enemyTypeId and finite x, y.");
-        return;
-      }
-      if (sp.id !== undefined && !isNonEmptyString(sp.id)) {
-        push("INVALID_ENEMY_SPAWN_ID", `${p}.id`, "Enemy spawn id must be non-empty when set.");
-      }
-      const resolvedId = isNonEmptyString(sp.id) ? sp.id : `enemy-${idx + 1}`;
-      if (enemyInstanceIds.has(resolvedId)) {
-        push("DUPLICATE_ENEMY_ID", `${p}.id`, `Duplicate enemy instance id '${resolvedId}'.`);
-      }
-      enemyInstanceIds.add(resolvedId);
-      const et = enemyTypeMap.get(sp.enemyTypeId);
-      if (!et) {
-        push("UNKNOWN_ENEMY_TYPE", `${p}.enemyTypeId`, `Unknown enemyTypeId '${sp.enemyTypeId}'.`);
-      } else if (et.behavior === "boss") {
-        bossCount += 1;
-      }
-      if (sp.patrolMinX !== undefined && !isFiniteNum(sp.patrolMinX)) {
-        push("INVALID_PATROL_RANGE", `${p}.patrolMinX`, "patrolMinX must be a finite number.");
-      }
-      if (sp.patrolMaxX !== undefined && !isFiniteNum(sp.patrolMaxX)) {
-        push("INVALID_PATROL_RANGE", `${p}.patrolMaxX`, "patrolMaxX must be a finite number.");
-      }
-      if (
-        isFiniteNum(sp.patrolMinX) &&
-        isFiniteNum(sp.patrolMaxX) &&
-        sp.patrolMinX > sp.patrolMaxX
-      ) {
-        push("INVALID_PATROL_RANGE", p, "patrolMinX cannot exceed patrolMaxX.");
-      }
-    });
-  }
-
-  if (!Array.isArray(bp.pickups)) {
-    push("INVALID_PICKUPS", "pickups", "pickups must be an array.");
-  } else {
-    bp.pickups.forEach((pk, idx) => {
-      const p = `pickups[${idx}]`;
-      if (!isRecord(pk) || !isFiniteNum(pk.x) || !isFiniteNum(pk.y) || !isFiniteNum(pk.value) || pk.value < 0) {
-        push("INVALID_PICKUP", p, "Pickup requires finite x, y and value >= 0.");
-        return;
-      }
-      if (pk.id !== undefined && !isNonEmptyString(pk.id)) {
-        push("INVALID_PICKUP_ID", `${p}.id`, "Pickup id must be non-empty when set.");
-      }
-      if (pk.heal !== undefined && (!isFiniteNum(pk.heal) || pk.heal < 0)) {
-        push("INVALID_PICKUP_HEAL", `${p}.heal`, "Pickup heal must be >= 0.");
-      }
-    });
-  }
-
-  const metrics = worldDims
-    ? {
-        mode: "side-scroll-2d",
-        worldWidth: worldDims.worldWidth,
-        worldHeight: worldDims.worldHeight,
-        platformCount: Array.isArray(bp.platforms) ? bp.platforms.length : 0,
-        skillCount: Array.isArray(bp.skills) ? bp.skills.length : 0,
-        enemyTypeCount: Array.isArray(bp.enemyTypes) ? bp.enemyTypes.length : 0,
-        enemySpawnCount: Array.isArray(bp.enemies) ? bp.enemies.length : 0,
-        bossCount,
-        pickupCount: Array.isArray(bp.pickups) ? bp.pickups.length : 0
-      }
-    : null;
-
-  return { valid: issues.length === 0, issues, metrics };
-}
-
 /** Validates either a grid-flow WorldBlueprint or a side-scroll-2d ActionWorldBlueprint. */
 export function validateWorldBlueprint(bp) {
   const issues = [];
@@ -291,7 +42,7 @@ export function validateWorldBlueprint(bp) {
   if (bp.mode === "side-scroll-2d") {
     return validateActionBlueprint(bp);
   }
-  if (bp.mode !== undefined && bp.mode !== "grid-flow") {
+  if (bp.mode !== undefined && !KNOWN_MODES.has(bp.mode)) {
     push("INVALID_MODE", "mode", "mode must be 'grid-flow' (or omitted) or 'side-scroll-2d'.");
     return { valid: false, issues, metrics: null };
   }
@@ -470,93 +221,6 @@ export function validateWorldBlueprint(bp) {
   return { valid: issues.length === 0, issues, metrics };
 }
 
-function analyzeActionBalance(bp, validation) {
-  const enemyMap = new Map(bp.enemyTypes.map((e) => [e.id, e]));
-  const skillEfficiency = bp.skills.map((s) => {
-    const baseVolleyCount = s.kind === "homing_volley" ? 2 : 1;
-    const maxVolleyCount = s.kind === "homing_volley" ? s.maxLevel + 1 : 1;
-    const baseDps = (s.damage * baseVolleyCount * 1000) / s.cooldownMs;
-    const maxLevelDamage = s.damage * Math.pow(s.upgradeDamageScale, Math.max(0, s.maxLevel - 1));
-    const maxLevelBurstDamage = maxLevelDamage * maxVolleyCount;
-    let fullUpgradeCost = 0;
-    for (let lvl = 1; lvl < s.maxLevel; lvl += 1) {
-      fullUpgradeCost += Math.max(1, Math.round(s.upgradeBaseCost * Math.pow(s.upgradeCostScale, lvl - 1)));
-    }
-    return {
-      id: s.id,
-      name: s.name,
-      kind: s.kind,
-      damageTag: s.damageTag,
-      baseVolleyCount,
-      maxVolleyCount,
-      baseDps: Number(baseDps.toFixed(2)),
-      maxLevel: s.maxLevel,
-      maxLevelDamage: Number(maxLevelDamage.toFixed(1)),
-      maxLevelBurstDamage: Number(maxLevelBurstDamage.toFixed(1)),
-      fullUpgradeCost
-    };
-  });
-
-  let totalEnemyHp = 0;
-  let totalReward = 0;
-  let totalBossHp = 0;
-  let bossCount = 0;
-  for (const sp of bp.enemies) {
-    const et = enemyMap.get(sp.enemyTypeId);
-    totalEnemyHp += et.maxHp;
-    totalReward += et.reward;
-    if (et.behavior === "boss") {
-      bossCount += 1;
-      totalBossHp += et.maxHp;
-    }
-  }
-
-  let pickupBudgetTotal = 0;
-  let pickupHealTotal = 0;
-  for (const pk of bp.pickups) {
-    pickupBudgetTotal += pk.value;
-    pickupHealTotal += pk.heal ?? 0;
-  }
-
-  const totalAvailableBudget = bp.resources.startingBudget + pickupBudgetTotal + totalReward;
-  const totalUpgradeCostAllSkills = skillEfficiency.reduce((acc, s) => acc + s.fullUpgradeCost, 0);
-  const warnings = [];
-  if (bp.enemies.length === 0) {
-    warnings.push("Stage defines zero enemy spawns.");
-  }
-  if (bossCount === 0) {
-    warnings.push("Stage defines no boss spawn; victory requires only reaching goal.");
-  }
-  const minLv2Cost = Math.min(...bp.skills.map((s) => Math.max(1, Math.round(s.upgradeBaseCost))));
-  if (totalAvailableBudget < minLv2Cost) {
-    warnings.push(`Total stage budget (${totalAvailableBudget}) is below cheapest skill upgrade (${minLv2Cost}).`);
-  }
-
-  return {
-    valid: true,
-    mode: "side-scroll-2d",
-    issues: [],
-    metrics: validation.metrics,
-    nodeEfficiency: [],
-    skillEfficiency,
-    waves: [],
-    stageSummary: {
-      enemyCount: bp.enemies.length,
-      bossCount,
-      totalEnemyHp,
-      totalBossHp,
-      totalReward,
-      pickupCount: bp.pickups.length,
-      pickupBudgetTotal,
-      pickupHealTotal,
-      startingBudget: bp.resources.startingBudget,
-      totalAvailableBudget,
-      totalUpgradeCostAllSkills
-    },
-    warnings
-  };
-}
-
 /** Computes balance metrics for either a grid-flow WorldBlueprint or a side-scroll-2d ActionWorldBlueprint. */
 export function analyzeWaveBalance(bp) {
   const validation = validateWorldBlueprint(bp);
@@ -677,20 +341,7 @@ function runCli() {
     }
 
     if (report.mode === "side-scroll-2d") {
-      const m = report.metrics;
-      const s = report.stageSummary;
-      console.log(
-        `[PASS] ${target} | mode=side-scroll-2d | domain=${parsed.domain} | world=${m.worldWidth}x${m.worldHeight} | platforms=${m.platformCount} | skills=${m.skillCount} | enemies=${s.enemyCount} (bosses=${s.bossCount}) | pickups=${s.pickupCount}`
-      );
-      for (const sk of report.skillEfficiency) {
-        const volleyNote = sk.maxVolleyCount > 1 ? ` (${sk.baseVolleyCount}->${sk.maxVolleyCount}x volley, burst=${sk.maxLevelBurstDamage})` : "";
-        console.log(
-          `       Skill [${sk.id}] (${sk.kind}, ${sk.damageTag}): baseDps=${sk.baseDps}, maxDmg=${sk.maxLevelDamage} (Lv.${sk.maxLevel})${volleyNote}, fullUpgradeCost=${sk.fullUpgradeCost}`
-        );
-      }
-      console.log(
-        `       Stage budget: start=${s.startingBudget}, pickups=${s.pickupBudgetTotal}, kills=${s.totalReward}, totalAvailable=${s.totalAvailableBudget}, totalHp=${s.totalEnemyHp} (bossHp=${s.totalBossHp})`
-      );
+      for (const line of formatActionReport(target, parsed, report)) console.log(line);
     } else {
       console.log(
         `[PASS] ${target} | domain=${parsed.domain} | grid=${parsed.map.width}x${parsed.map.height} | buildable=${report.metrics.buildableCells} | waves=${report.waves.length}`

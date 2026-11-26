@@ -1,4 +1,5 @@
 import type { ActionWorldBlueprint, ValidationIssue } from "@kiroween/flow-defense-core";
+import { createRetryGuard } from "./controls";
 import { SLA_ALARM_RATIO, VOCAB, zoneForX, type ActionGameView, type SkillCardSummary, type Speed } from "./game";
 import { buildPostmortem, formatDuration, formatPostmortemMarkdown, incidentIdFromBlueprint, type PostmortemSummary } from "./postmortem";
 import { getBrandSpriteUrl, getNodeSpriteUrl, getThreatSpriteUrl } from "./sprite-assets";
@@ -13,6 +14,8 @@ export interface HudHandlers {
   openBlueprint(): void;
   toggleMute(): void;
   retry(): void;
+  /** Whether the jump key (Space/W/Up) is currently held; Retry focus waits until it is released. */
+  isJumpHeld?(): boolean;
 }
 
 export interface Hud {
@@ -222,6 +225,8 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
   const overlay = el("div", "overlay", "", { role: "dialog", "aria-modal": "true" });
   overlay.hidden = true;
   const sheet = el("div", "sheet");
+  // Focusable programmatically only, so opening the overlay can pull focus off underlying top-bar buttons.
+  sheet.tabIndex = -1;
   const oKicker = el("div", "overlay-kicker");
   const stamp = el("h2", "stamp");
   const oStatus = el("p", "postmortem-status");
@@ -247,7 +252,11 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
   const overlayActions = el("div", "overlay-actions");
   const copyPm = el("button", "copy-md", "Copy Postmortem (.md)", { type: "button" });
   const retry = el("button", "replay", VOCAB.replay, { type: "button" });
-  retry.addEventListener("click", () => h.retry());
+  const retryGuard = createRetryGuard();
+  const clockMs = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  retry.addEventListener("click", () => {
+    if (retryGuard.canActivate(clockMs())) h.retry();
+  });
   overlayActions.append(copyPm, retry);
   sheet.append(oKicker, stamp, oStatus, oList, overlayActions);
   overlay.append(sheet);
@@ -391,10 +400,16 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
       if (v === "") {
         latestPm = null;
         copyPm.textContent = "Copy Postmortem (.md)";
+        retryGuard.close();
       } else {
-        retry.focus();
+        retryGuard.open(clockMs());
+        // Move focus off any top-bar button (e.g. RESTART) so Enter cannot bypass the Retry guard window.
+        sheet.focus();
       }
     });
+    // Focus Retry only after the grace window and once Space is released, so a held jump never auto-clicks it.
+    // Leave focus alone if the player already tabbed to Copy Postmortem.
+    if (over && retryGuard.takeFocus(clockMs(), h.isJumpHeld?.() ?? false) && document.activeElement !== copyPm) retry.focus();
     if (over) {
       const pm = buildPostmortem(view, blueprint);
       latestPm = pm;

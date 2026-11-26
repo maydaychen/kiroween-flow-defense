@@ -381,6 +381,77 @@ describe("flow-defense-core action unit suite", () => {
   });
 });
 
+describe("flow-defense-core action semantic validation & runtime polish", () => {
+  const codesOf = (bp: unknown): string[] => validateActionBlueprint(bp).issues.map((i) => i.code);
+
+  it("rejects non-string weakTag/resistTag and out-of-bounds enemies/pickups", () => {
+    const weak = makeSampleActionBlueprint();
+    (weak.enemyTypes[0] as unknown as Record<string, unknown>).weakTag = 99;
+    const weakRes = validateActionBlueprint(weak);
+    expect(weakRes.valid).toBe(false);
+    expect(weakRes.issues).toContainEqual(expect.objectContaining({ code: "INVALID_WEAK_TAG", path: "enemyTypes[0].weakTag" }));
+
+    const resist = makeSampleActionBlueprint();
+    (resist.enemyTypes[1] as unknown as Record<string, unknown>).resistTag = "   ";
+    expect(codesOf(resist)).toContain("INVALID_RESIST_TAG");
+
+    const farEnemy = makeSampleActionBlueprint();
+    farEnemy.enemies[0]!.x = 99999;
+    const farRes = validateActionBlueprint(farEnemy);
+    expect(farRes.valid).toBe(false);
+    expect(farRes.issues).toContainEqual(expect.objectContaining({ code: "ENEMY_OUT_OF_BOUNDS", path: "enemies[0]" }));
+
+    const farPickup = makeSampleActionBlueprint();
+    farPickup.pickups[0]!.y = -5;
+    expect(codesOf(farPickup)).toContain("PICKUP_OUT_OF_BOUNDS");
+  });
+
+  it("rejects unsafe spawns and tunneling fall speeds", () => {
+    const edge = makeSampleActionBlueprint();
+    edge.spawn.x = edge.physics.worldWidth - 10;
+    expect(codesOf(edge)).toContain("SPAWN_OUT_OF_BOUNDS");
+
+    const buried = makeSampleActionBlueprint();
+    buried.spawn.y = 520;
+    expect(codesOf(buried)).toContain("SPAWN_INSIDE_PLATFORM");
+
+    const overPit = makeSampleActionBlueprint();
+    overPit.spawn.x = 720;
+    expect(codesOf(overPit)).toContain("SPAWN_NO_GROUND");
+
+    const fast = makeSampleActionBlueprint();
+    fast.physics.maxFallSpeed = ((44 + 24) * 1000) / 16;
+    expect(codesOf(fast)).toContain("FALL_SPEED_TUNNELING");
+    fast.physics.maxFallSpeed -= 1;
+    expect(validateActionBlueprint(fast).valid).toBe(true);
+  });
+
+  it("starts grounded on a resting spawn without a spurious landing event", () => {
+    const bp = makeSampleActionBlueprint();
+    bp.spawn.y = 540 - 44;
+    let state = createActionSimulation(bp);
+    expect(state.player.grounded).toBe(true);
+    state = applyActionCommand(state, { type: "START_RUN" }).state;
+    const first = stepActionSimulation(state, 16);
+    expect(first.events.some((e) => e.type === "player_landed")).toBe(false);
+    expect(first.state.player.grounded).toBe(true);
+  });
+
+  it("reports the integrity actually lost on pit fall and drops non-boss enemies that fall out of the world", () => {
+    const bp = makeSampleActionBlueprint();
+    bp.enemies.push({ id: "e-pit", enemyTypeId: "grunt", x: 715, y: 500, patrolMinX: 705, patrolMaxX: 755 });
+    let state = applyActionCommand(createActionSimulation(bp), { type: "START_RUN" }).state;
+    for (let i = 0; i < 80; i += 1) state = stepActionSimulation(state, 16).state;
+    expect(state.enemies.some((e) => e.id === "e-pit")).toBe(false);
+    expect(state.enemies.some((e) => e.behavior === "boss")).toBe(true);
+
+    const hurt = { ...state, integrity: 37, player: { ...state.player, x: 720, y: bp.physics.worldHeight + 40 } };
+    const pit = stepActionSimulation(hurt, 16);
+    expect(pit.events).toContainEqual({ type: "player_damaged", damage: 37, integrityRemaining: 0, source: "pit" });
+    expect(pit.state.phase).toBe("defeat");
+  });
+});
+
 describe("flow-defense-core action PBT invariants", () => {
   it("never produces NaN, OOB X, or negative budget/integrity across random commands and ticks", () => {
     const bp = makeSampleActionBlueprint();

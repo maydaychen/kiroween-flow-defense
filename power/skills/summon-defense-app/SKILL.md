@@ -10,15 +10,18 @@ Use this workflow whenever creating, regenerating, or upgrading a domain applica
 ## Step 1: Read the App Contracts First
 
 1. Read `apps/<slug>/DESIGN.md` to capture the exact color palette, typography, elevation, HUD layout density, and anti-patterns.
-2. Read `apps/<slug>/src/blueprint.json` (or initialize a `grid-flow` blueprint from `templates/blueprint.template.json` or an `ActionWorldBlueprint` with `mode: "side-scroll-2d"`).
+2. Read `apps/<slug>/src/blueprint.json`, or initialize one from a starter template:
+   - `grid-flow` tower defense: `templates/blueprint.template.json` (`WorldBlueprint`, `mode` omitted or `"grid-flow"`).
+   - `side-scroll-2d` action platformer: `templates/action-blueprint.template.json` (`ActionWorldBlueprint`, `mode: "side-scroll-2d"`).
 3. Call the MCP tool `inspect_app_contract` passing an absolute `appDir` (or `{ "appSlug": "<slug>", "workspaceRoot": "<absolute-repo-root>" }`) to detect `mode` (`grid-flow` vs `side-scroll-2d`) and identify missing modules or contract violations before editing (installed Power MCP servers run with cwd in `~/.kiro/powers/installed/`, not the workspace root).
 
 ## Step 2: Validate Geometry, Platforms, and Balance
 
 1. Call `validate_world_blueprint` with the absolute `blueprintPath` to `<repo-root>/apps/<slug>/src/blueprint.json` (or pass the parsed `blueprint` object) to confirm:
    - **`grid-flow` mode**: grid dimensions sit between `4x4` and `64x64`, route segments are orthogonal with buildable cells, and all `nodeTypes`, `threatTypes`, and `waves` references resolve cleanly.
-   - **`side-scroll-2d` mode**: `physics` (`worldWidth >= 200`, `worldHeight >= 200`, `gravity > 0`, `jumpVelocity < 0`, `maxJumps` in `1..5`), `spawn` & `goal` within bounds, non-empty `platforms`, `skills` (`dash_shield | slow_nova | pierce_beam | homing_volley`), `enemyTypes` (`patrol | charger | turret | boss`), `enemies`, and `pickups` are valid.
-2. Call `analyze_wave_balance` with the same absolute `blueprintPath` (or inline `blueprint` object) and inspect `pressureRatio` / `nodeEfficiency` (`grid-flow`) or `skillEfficiency` / `stageSummary` (`side-scroll-2d`), resolving any `warnings`.
+   - **`side-scroll-2d` mode**: `physics` (`worldWidth >= 200`, `worldHeight >= 200`, `gravity > 0`, `jumpVelocity < 0`, `maxJumps` in `1..5`, and `maxFallSpeed * 0.016 < 44 + thinnest platform height` so a 16 ms substep cannot tunnel), `spawn` keeps the `34x44` player hitbox inside the world without overlapping a platform and with ground below it, `goal` within bounds, non-empty `platforms`, `skills` (`dash_shield | slow_nova | pierce_beam | homing_volley`), `enemyTypes` (`patrol | charger | turret | boss`, optional `weakTag` / `resistTag` must be non-empty strings), and every `enemies[i]` / `pickups[i]` position inside `[0, worldWidth] x [0, worldHeight]`.
+   - An unrecognized `mode` is rejected by `validate_world_blueprint` and reported as `mode: "unknown"` by `inspect_app_contract`.
+2. Call `analyze_wave_balance` with the same absolute `blueprintPath` (or inline `blueprint` object) and inspect `pressureRatio` / `nodeEfficiency` (`grid-flow`) or `skillEfficiency` / `stageSummary` (`side-scroll-2d`, including `totalUpgradeCostAllSkills` vs the reachable `totalAvailableBudget`, which excludes pickups embedded inside solid platforms; `theoreticalBudgetCeiling` counts every authored pickup), resolving any `warnings`.
 
 ## Step 3: Build on `@kiroween/flow-defense-core` (Zero Duplicated Rules)
 
@@ -31,7 +34,7 @@ Never reimplement pathing, physics, collision, stomp, cooldown, damage, or budge
   - `getUpgradeCost(bp, level)`, `getSellRefund(totalInvested)`, `computeActualDamage(...)`
 - **`side-scroll-2d` Action Platformer API**:
   - `createActionSimulation(blueprint)`
-  - `applyActionCommand(state, cmd)` (`START_RUN`, `SET_INPUT`, `CAST_SKILL`, `UPGRADE_SKILL`, `JUMP_TO_BOSS`)
+  - `applyActionCommand(state, cmd)` (`START_RUN`, `SET_INPUT`, `CAST_SKILL`, `UPGRADE_SKILL`; `JUMP_TO_BOSS` is a demo/showcase shortcut, not part of normal play)
   - `stepActionSimulation(state, dtMs)`
   - `getSkillUpgradeCost(bp, level)`, `getSkillDamage(bp, level)`, `computeActualDamage(...)`
 
@@ -50,5 +53,5 @@ Never reimplement pathing, physics, collision, stomp, cooldown, damage, or budge
 ## Step 4: Verify Before Completing
 
 1. Run `pnpm --filter @kiroween/<slug> typecheck` and `pnpm --filter @kiroween/<slug> build`.
-2. Run `node power/scripts/validate-blueprint.mjs apps/<slug>/src/blueprint.json` and `pnpm test:power`.
+2. Run `node power/scripts/validate-blueprint.mjs apps/<slug>/src/blueprint.json` (dispatches `side-scroll-2d` blueprints to `power/scripts/validate-action.mjs`) and `pnpm test:power`.
 3. Verify the rendered app interactively in a browser (`1280x720` & `1024x768`) with zero console/page/404 errors.

@@ -192,6 +192,8 @@ export interface ActiveProjectile {
   owner: "player" | "enemy";
   kind: "beam" | "homing" | "enemy_bolt";
   skillId?: string;
+  /** Skill level at cast time, so in-flight projectiles keep their tier after a mid-flight upgrade. */
+  level?: number;
   targetEnemyId?: string;
   x: number;
   y: number;

@@ -138,6 +138,10 @@ describe("Blueprint Lab strict field validation", () => {
     const res2 = validateBastionJson(JSON.stringify(badEnemy));
     expect(res2.ok).toBe(false);
     expect(errorOf(res2)).toContain("enemyTypes[0].weakTag");
+    // The Blueprint Lab relies on the kernel validator for tag rules (no studio-only checks).
+    expect(validateActionBlueprint(badEnemy).issues).toContainEqual(
+      expect.objectContaining({ code: "INVALID_WEAK_TAG", path: "enemyTypes[0].weakTag" })
+    );
 
     const badMode = loadJson<ActionWorldBlueprint>(path);
     (badMode as { mode: string }).mode = "grid-td";

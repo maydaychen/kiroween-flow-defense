@@ -1,5 +1,6 @@
 import { applyJumpToBoss, buildEnemy, cloneActionState, stepEnemies } from "./action-enemies.js";
 import {
+  MAX_ACTION_SUBSTEP_MS,
   PLAYER_HEIGHT,
   PLAYER_WIDTH,
   rectsOverlap,
@@ -18,8 +19,6 @@ import type {
 import { validateActionBlueprint } from "./action-validator.js";
 import { getSkillUpgradeCost } from "./combat.js";
 
-const MAX_ACTION_SUBSTEP_MS = 16;
-
 /** Creates an initialized 2D action simulation after validating `blueprint` once at entry. */
 export function createActionSimulation(blueprint: ActionWorldBlueprint): ActionState {
   const validation = validateActionBlueprint(blueprint);
@@ -29,6 +28,10 @@ export function createActionSimulation(blueprint: ActionWorldBlueprint): ActionS
   }
 
   const enemyBpMap = new Map(blueprint.enemyTypes.map((e) => [e.id, e]));
+  const { x: spawnX, y: spawnY } = blueprint.spawn;
+  const grounded = blueprint.platforms.some(
+    (p) => Math.abs(spawnY + PLAYER_HEIGHT - p.y) < 1e-6 && spawnX < p.x + p.width && spawnX + PLAYER_WIDTH > p.x
+  );
   const enemies = blueprint.enemies.map((spec, idx) =>
     buildEnemy(spec, idx, enemyBpMap.get(spec.enemyTypeId)!, blueprint.physics.worldWidth)
   );
@@ -43,14 +46,14 @@ export function createActionSimulation(blueprint: ActionWorldBlueprint): ActionS
     nextEntitySeq: 1,
     input: { left: false, right: false, jumpPressed: false, jumpHeld: false },
     player: {
-      x: blueprint.spawn.x,
-      y: blueprint.spawn.y,
+      x: spawnX,
+      y: spawnY,
       vx: 0,
       vy: 0,
       width: PLAYER_WIDTH,
       height: PLAYER_HEIGHT,
       facing: 1,
-      grounded: false,
+      grounded,
       coyoteRemainingMs: blueprint.physics.coyoteMs,
       jumpBufferRemainingMs: 0,
       jumpsUsed: 0,

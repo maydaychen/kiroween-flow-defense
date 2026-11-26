@@ -8,6 +8,7 @@ import {
   type ActionCommand,
   type ActionWorldBlueprint
 } from "@kiroween/flow-defense-core";
+import { RETRY_GUARD_MS, createRetryGuard, handleSkillKey } from "../../apps/ddos-bastion/src/controls";
 import { createRenderer } from "../../apps/ddos-bastion/src/renderer";
 import { buildPostmortem } from "../../apps/ddos-bastion/src/postmortem";
 import {
@@ -19,6 +20,7 @@ import {
   frameDt,
   zoneForX
 } from "../../apps/ddos-bastion/src/game";
+import { PLAYTHROUGH_CAP_MS, playBastionLevel } from "./bastion-playthrough";
 
 function loadBastionBlueprint(): ActionWorldBlueprint {
   const full = fileURLToPath(new URL("../../apps/ddos-bastion/src/blueprint.json", import.meta.url));
@@ -271,5 +273,111 @@ describe("DDoS Bastion viewport, camera, and deterministic PBT invariants", () =
       }),
       { numRuns: 80 }
     );
+  });
+});
+
+describe("DDoS Bastion keyboard skill guards", () => {
+  const bp = loadBastionBlueprint();
+  const key = (code: string, opts: { shiftKey?: boolean; repeat?: boolean } = {}) => ({
+    code,
+    key: code.replace("Digit", ""),
+    shiftKey: opts.shiftKey ?? false,
+    repeat: opts.repeat ?? false
+  });
+
+  it("ignores auto-repeat on Shift+1 and 1 so holding a digit never rapid-upgrades or floods Syslog", () => {
+    const game = createGame(bp);
+    game.startRun();
+    game.view.sim = { ...game.view.sim, budget: 1000 };
+    expect(handleSkillKey(key("Digit1", { shiftKey: true }), game)).toBe("upgrade");
+    expect(game.view.sim.skills[0]!.level).toBe(2);
+    const feedLen = game.view.feed.length;
+    const budget = game.view.sim.budget;
+
+    for (let i = 0; i < 10; i += 1) {
+      expect(handleSkillKey(key("Digit1", { shiftKey: true, repeat: true }), game)).toBe("repeat");
+      expect(handleSkillKey(key("Digit1", { repeat: true }), game)).toBe("repeat");
+    }
+    expect(game.view.sim.skills[0]!.level).toBe(2);
+    expect(game.view.sim.budget).toBe(budget);
+    expect(game.view.sim.skills[0]!.totalCasts).toBe(0);
+    expect(game.view.feed).toHaveLength(feedLen);
+    expect(game.drainEvents().filter((e) => e.type === "skill_cast")).toHaveLength(0);
+    expect(handleSkillKey(key("KeyA"), game)).toBe("none");
+  });
+
+  it("rejects skill casts while paused without dealing damage, starting the run, or logging errors", () => {
+    const game = createGame(bp);
+    game.setSpeed("pause");
+    expect(handleSkillKey(key("Digit2"), game)).toBe("paused");
+    expect(game.view.sim.phase).toBe("idle");
+
+    game.jumpToBoss();
+    game.setSpeed("pause");
+    game.drainEvents();
+    const before = game.view.sim;
+    const feedLen = game.view.feed.length;
+    for (const code of ["Digit1", "Digit2", "Digit3", "Digit4"]) {
+      expect(handleSkillKey(key(code), game)).toBe("paused");
+    }
+    expect(game.castSkill(1)).toBe(false);
+    const skillId = game.view.sim.skills[0]!.id;
+    expect(game.dispatch({ type: "CAST_SKILL", skillId })).toBe(false);
+    expect(game.view.sim).toBe(before);
+    expect(game.view.feed).toHaveLength(feedLen);
+    expect(game.drainEvents()).toEqual([]);
+
+    game.setSpeed("1x");
+    expect(handleSkillKey(key("Digit1"), game)).toBe("cast");
+    expect(game.drainEvents().some((e) => e.type === "skill_cast")).toBe(true);
+  });
+
+  it("guards Retry for 350ms and defers focus until Space is released", () => {
+    const guard = createRetryGuard();
+    expect(RETRY_GUARD_MS).toBe(350);
+    expect(guard.canActivate(0)).toBe(false);
+    guard.open(1000);
+    expect(guard.canActivate(1000)).toBe(false);
+    expect(guard.canActivate(1000 + RETRY_GUARD_MS - 1)).toBe(false);
+    expect(guard.takeFocus(1100, false)).toBe(false);
+    expect(guard.takeFocus(1400, true)).toBe(false);
+    expect(guard.canActivate(1000 + RETRY_GUARD_MS)).toBe(true);
+    expect(guard.takeFocus(1600, false)).toBe(true);
+    expect(guard.takeFocus(1700, false)).toBe(false);
+    guard.close();
+    expect(guard.canActivate(5000)).toBe(false);
+  });
+});
+
+describe("DDoS Bastion scripted full-level playthrough", () => {
+  const bp = loadBastionBlueprint();
+  const allowed = new Set(["START_RUN", "SET_INPUT", "CAST_SKILL", "UPGRADE_SKILL"]);
+
+  it("clears Zone 1, Zone 2, defeats the Zone 3 Boss, and reaches the Origin Core Goal using only public commands", () => {
+    const run = playBastionLevel(bp);
+    expect(run.commands.every((c) => allowed.has(c.type))).toBe(true);
+    expect(run.commands.some((c) => c.type === "UPGRADE_SKILL")).toBe(true);
+    expect(run.zonesVisited).toEqual([1, 2, 3]);
+
+    const bossDown = run.events.findIndex((e) => e.type === "enemy_defeated" && e.isBoss);
+    const victory = run.events.findIndex((e) => e.type === "victory");
+    expect(bossDown).toBeGreaterThanOrEqual(0);
+    expect(victory).toBeGreaterThan(bossDown);
+
+    const { state } = run;
+    expect(state.phase).toBe("victory");
+    expect(state.elapsedMs).toBeLessThan(PLAYTHROUGH_CAP_MS);
+    expect(state.integrity).toBeGreaterThan(0);
+    expect(state.enemies.some((e) => e.behavior === "boss")).toBe(false);
+    const p = state.player;
+    const g = bp.goal;
+    expect(p.x < g.x + g.width && p.x + p.width > g.x && p.y < g.y + g.height && p.y + p.height > g.y).toBe(true);
+  });
+
+  it("replays the playthrough deterministically", () => {
+    const a = playBastionLevel(bp);
+    const b = playBastionLevel(bp);
+    expect(b.state).toEqual(a.state);
+    expect(b.commands).toEqual(a.commands);
   });
 });

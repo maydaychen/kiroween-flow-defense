@@ -160,6 +160,7 @@ export function stepEnemies(
       enemy.vy = 0;
     }
   }
+  next.enemies = next.enemies.filter((e) => e.behavior === "boss" || e.y <= physics.worldHeight);
 }
 
 export function cloneActionState(state: ActionState): ActionState {
@@ -193,11 +194,9 @@ export function applyJumpToBoss(state: ActionState): ActionState {
   const next = cloneActionState(state);
   const { blueprint } = next;
   const enemyBpMap = new Map(blueprint.enemyTypes.map((e) => [e.id, e]));
+  // Defeated enemies are filtered out of `next.enemies`, so a missing boss is respawned from its spec.
   let boss = next.enemies.find((e) => e.behavior === "boss");
-  if (boss) {
-    const bp = enemyBpMap.get(boss.blueprintId);
-    if (bp && boss.hp <= 0) boss.hp = bp.maxHp;
-  } else {
+  if (!boss) {
     blueprint.enemies.forEach((spec, idx) => {
       const bp = enemyBpMap.get(spec.enemyTypeId);
       if (bp?.behavior === "boss") {

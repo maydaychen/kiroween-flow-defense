@@ -103,6 +103,7 @@ export function activateSkill(
       owner: "player",
       kind: "homing",
       skillId: slot.id,
+      level: slot.level,
       ...(target ? { targetEnemyId: target.id } : {}),
       x: cx - 8,
       y: cy - 8,
