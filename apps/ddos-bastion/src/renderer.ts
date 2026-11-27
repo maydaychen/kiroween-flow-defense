@@ -12,6 +12,7 @@ import {
   type ActionGameView
 } from "./game";
 import { drawParallaxBackdrop, drawPlatformsAndProps, drawSpawnAndGoal, planPlatformProps, type PlatformPropPlacement } from "./side-scroll-scenery";
+import { drawCachedGlow } from "./scenery-cache";
 import { drawHero, drawNode, drawPickup, drawThreat } from "./sprites";
 import { COLORS, FONTS, beamColor, rgba } from "./theme";
 import { UPGRADE_FX_MS, drawUpgradeBurst, type UpgradeBurst } from "./upgrade-fx";
@@ -22,8 +23,6 @@ export interface Renderer {
   render(view: ActionGameView, nowMs: number): void;
   reset(): void;
 }
-
-const SCANLINE_ALPHA = 0.04;
 
 function hashId(id: string): number {
   let h = 0;
@@ -40,14 +39,9 @@ function drawBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
 
 /** Non-filter hit flash fallback: a brief phosphor halo over the struck enemy. */
 function drawHitHalo(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
-  const r = size * 0.6;
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, rgba(COLORS.textPhosphor, 0.5));
-  g.addColorStop(1, rgba(COLORS.textPhosphor, 0));
-  ctx.fillStyle = g;
-  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  drawCachedGlow(ctx, COLORS.textPhosphor, 0.5, x, y, size * 0.6);
   ctx.restore();
 }
 
@@ -233,25 +227,6 @@ function drawPopups(ctx: CanvasRenderingContext2D, view: ActionGameView, cam: Ca
   ctx.restore();
 }
 
-type ScanlineSource = HTMLCanvasElement | OffscreenCanvas;
-
-/** 1x3 tile with one faint phosphor row, reused as a CanvasPattern instead of ~240 fillRect calls per frame. */
-function makeScanlineTile(): ScanlineSource | null {
-  let tile: ScanlineSource | null = null;
-  if (typeof OffscreenCanvas !== "undefined") tile = new OffscreenCanvas(1, 3);
-  else if (typeof document !== "undefined") {
-    const c = document.createElement("canvas");
-    c.width = 1;
-    c.height = 3;
-    tile = c;
-  }
-  const tctx = tile?.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
-  if (!tile || !tctx) return null;
-  tctx.fillStyle = rgba(COLORS.textPhosphor, SCANLINE_ALPHA);
-  tctx.fillRect(0, 0, 1, 1);
-  return tile;
-}
-
 export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement): Renderer {
   const ctx = canvas.getContext("2d");
   let cw = -1;
@@ -260,11 +235,24 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
   let rig = createCameraRig();
   let fx: ReturnType<typeof createCombatFx> | null = null;
   let fxBlueprintId = "";
-  let scanPattern: CanvasPattern | null | undefined;
   let lastRenderMs: number | undefined;
   let lastCam: CameraState = { x: 0, y: 0, viewWidth: 960, viewHeight: 640, scale: 1 };
   let propsCache: { bpId: string; count: number; props: PlatformPropPlacement[] } | null = null;
   const upgradeBursts: UpgradeBurst[] = [];
+  // Container size from ResizeObserver, so frames never force a synchronous layout read once observed.
+  let obsW = 0;
+  let obsH = 0;
+  const resizeObs =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver((entries) => {
+          const box = entries[0]?.contentRect;
+          if (box && box.width > 0 && box.height > 0) {
+            obsW = Math.round(box.width);
+            obsH = Math.round(box.height);
+          }
+        })
+      : null;
+  resizeObs?.observe(container);
 
   const reducedMotionNow = (): boolean =>
     typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -275,20 +263,6 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
       fx = createCombatFx(new Set(view.sim.blueprint.enemyTypes.filter((e) => e.behavior === "boss").map((e) => e.id)));
     }
     return fx;
-  }
-
-  function drawScanlines(c: CanvasRenderingContext2D, w: number, h: number): void {
-    if (scanPattern === undefined) {
-      const tile = makeScanlineTile();
-      scanPattern = tile ? (c.createPattern(tile as CanvasImageSource, "repeat") ?? null) : null;
-    }
-    if (scanPattern) {
-      c.fillStyle = scanPattern;
-      c.fillRect(0, 0, w, h);
-      return;
-    }
-    c.fillStyle = rgba(COLORS.textPhosphor, SCANLINE_ALPHA);
-    for (let y = 0; y < h; y += 3) c.fillRect(0, y, w, 1);
   }
 
   function observe(events: readonly ActionEvent[], view: ActionGameView, nowMs: number): void {
@@ -329,8 +303,8 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
         : Math.min(Math.max(nowMs - lastRenderMs, 0), MAX_FRAME_MS);
     if (Number.isFinite(nowMs)) lastRenderMs = nowMs;
 
-    const w = container.clientWidth;
-    const h = container.clientHeight;
+    const w = obsW > 0 ? obsW : container.clientWidth;
+    const h = obsH > 0 ? obsH : container.clientHeight;
     const dpr = effectiveDpr(typeof window !== "undefined" ? window.devicePixelRatio : 1);
     if (w !== cw || h !== ch || dpr !== cdpr) {
       cw = w;
@@ -369,7 +343,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     const k = dpr * vp.scale;
     ctx.setTransform(k, 0, 0, k, shake.x * k, shake.y * k);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
+    ctx.imageSmoothingQuality = "medium";
 
     drawParallaxBackdrop(ctx, cam, vp.viewWidth, vp.viewHeight, physics.worldWidth, nowMs, reducedMotion);
     drawPlatformsAndProps(ctx, view.sim.blueprint, propsCache.props, cam);
@@ -402,9 +376,8 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
 
     drawPopups(ctx, view, cam);
 
-    // Subtle CRT scanlines + SLA damage border in screen pixels.
+    // SLA damage border in screen pixels (CRT scanlines are a static CSS overlay on `.canvas-wrap`).
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawScanlines(ctx, w, h);
 
     const { maxIntegrity } = view.sim.blueprint.resources;
     const flash = view.effectsClockMs < view.effects.leakFlashUntilMs ? 0.92 : 0;

@@ -171,7 +171,7 @@ function boot(): void {
   // Any user gesture retries a suspended or interrupted context. The mute button handles its own clicks.
   const isMuteButton = (target: EventTarget | null): boolean => target instanceof Element && target.closest("button.mute") !== null;
   const unlock = (e?: Event): void => {
-    if (!session || session.audio.muted || (e && isMuteButton(e.target))) return;
+    if (!session || session.audio.muted || session.audio.running || (e && isMuteButton(e.target))) return;
     session.audio.unlock();
     session.hud.setMuted(session.audio.muted, !session.audio.running);
   };

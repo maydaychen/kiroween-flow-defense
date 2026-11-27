@@ -150,6 +150,16 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  contain: layout style;
+}
+
+/* Static CRT scanlines: composited once by CSS instead of a per-frame canvas fill. */
+.canvas-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(226, 241, 255, 0.04) 0 1px, transparent 1px 3px);
 }
 
 .canvas-wrap canvas {
@@ -179,6 +189,7 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
 .corridor { padding: 3px 0 2px; }
 .corridor-track {
   position: relative;
+  contain: layout style;
   height: 6px;
   background: var(--bg-canvas);
   border: 1px solid var(--border-telemetry);

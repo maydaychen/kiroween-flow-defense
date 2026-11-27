@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyActionCommand,
   createActionSimulation,
@@ -509,7 +509,7 @@ describe("DDoS Bastion D10 camera rig", () => {
   });
 });
 
-describe("DDoS Bastion D8/D9 intel helpers and renderer scanline pattern", () => {
+describe("DDoS Bastion D8/D9 intel helpers and CSS scanline overlay", () => {
   const bp = loadBp();
 
   it("orders intel chips by the current zone, including the boss in Zone 03", () => {
@@ -524,20 +524,7 @@ describe("DDoS Bastion D8/D9 intel helpers and renderer scanline pattern", () =>
   });
 
   describe("scanlines", () => {
-    beforeEach(() => {
-      vi.stubGlobal(
-        "OffscreenCanvas",
-        class {
-          constructor(readonly width: number, readonly height: number) {}
-          getContext() {
-            return { fillStyle: "", fillRect: () => undefined };
-          }
-        }
-      );
-    });
-    afterEach(() => vi.unstubAllGlobals());
-
-    it("fills one reusable CanvasPattern instead of a per-row fillRect loop", () => {
+    it("draws no canvas scanlines; a static CSS overlay on .canvas-wrap replaces them", () => {
       const rects: Array<[number, number, number, number]> = [];
       let patterns = 0;
       const ctx = new Proxy({}, {
@@ -556,9 +543,12 @@ describe("DDoS Bastion D8/D9 intel helpers and renderer scanline pattern", () =>
       const game = createGame(bp);
       renderer.render(game.view, 0);
       renderer.render(game.view, 16);
-      expect(patterns).toBe(1);
+      expect(patterns).toBe(0);
       expect(rects.filter(([, , w, h]) => w === 1280 && h === 1)).toHaveLength(0);
-      expect(rects.filter(([x, y, w, h]) => x === 0 && y === 0 && w === 1280 && h === 720)).toHaveLength(2);
+      const css = readFileSync(fileURLToPath(new URL("../../apps/ddos-bastion/src/styles.css", import.meta.url)), "utf8");
+      const overlay = /\.canvas-wrap::after\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+      expect(overlay).toContain("repeating-linear-gradient");
+      expect(overlay).toContain("pointer-events: none");
     });
   });
 });

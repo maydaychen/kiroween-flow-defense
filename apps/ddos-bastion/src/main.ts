@@ -171,7 +171,7 @@ function boot(): void {
   // Any user gesture retries a suspended or interrupted context. The mute button handles its own clicks.
   const isMuteButton = (target: EventTarget | null): boolean => target instanceof Element && target.closest("button.mute") !== null;
   const unlock = (e?: Event): void => {
-    if (!session || session.audio.muted || (e && isMuteButton(e.target))) return;
+    if (!session || session.audio.muted || session.audio.running || (e && isMuteButton(e.target))) return;
     session.audio.unlock();
     session.hud.setMuted(session.audio.muted, !session.audio.running);
   };
@@ -200,18 +200,26 @@ function boot(): void {
     const key = e.key;
     if (code === "KeyA" || key === "ArrowLeft") {
       e.preventDefault();
-      keys.left = true;
-      syncKeys(false);
+      // Key-repeat events carry no new input: skip the setInput state clone.
+      if (!keys.left) {
+        keys.left = true;
+        syncKeys(false);
+      }
     } else if (code === "KeyD" || key === "ArrowRight") {
       e.preventDefault();
-      keys.right = true;
-      syncKeys(false);
+      if (!keys.right) {
+        keys.right = true;
+        syncKeys(false);
+      }
     } else if ((code === "KeyW" || code === "Space" || key === "ArrowUp") && !(code === "Space" && isInteractiveControl(e.target))) {
       e.preventDefault();
-      const firstPress = jumpKeys.size === 0 && !e.repeat;
-      jumpKeys.add(code || key);
-      keys.jumpHeld = jumpKeys.size > 0;
-      syncKeys(firstPress);
+      const tag = code || key;
+      if (!jumpKeys.has(tag)) {
+        const firstPress = jumpKeys.size === 0 && !e.repeat;
+        jumpKeys.add(tag);
+        keys.jumpHeld = true;
+        syncKeys(firstPress);
+      }
     }
   });
 

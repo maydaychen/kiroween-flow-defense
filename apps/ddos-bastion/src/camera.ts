@@ -20,8 +20,8 @@ export function effectiveDpr(v: number): number {
 export const CACHE_DPR_MAX = 2;
 
 /**
- * Offscreen cache resolution: `effectiveDpr(v)` capped at `CACHE_DPR_MAX`. The current Bastion offscreen surfaces
- * (1x3 scanline tile, fixed-edge flash sprites) are DPR-independent; any future DPR-scaled cache must use this.
+ * Offscreen cache resolution: `effectiveDpr(v)` capped at `CACHE_DPR_MAX`. Used by the DPR-scaled Bastion scenery bakes
+ * (backdrop tile, platforms); fixed-size stamps (glow, sweep strip, flash sprites) are DPR-independent.
  */
 export function cacheDpr(v: number): number {
   return Math.min(effectiveDpr(v), CACHE_DPR_MAX);

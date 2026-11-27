@@ -9,8 +9,19 @@ import {
   getSceneryProp,
   type SceneryPropKind
 } from "./sprite-assets";
+import { cacheDpr } from "./camera";
+import {
+  BACKDROP_ALPHA,
+  drawCachedGlow,
+  getBakedBackdrop,
+  getBakedPlatform,
+  getCachedSweep,
+  paintPlatform
+} from "./scenery-cache";
 import { COLORS, FONTS, rgba } from "./theme";
 import type { ActionGameView, CameraState } from "./game";
+
+export { BACKDROP_ALPHA };
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -72,8 +83,10 @@ export function planPlatformProps(
   return props;
 }
 
-/** Backdrop opacity over the bgCanvas base: 0.55 * (1 - 0.45) = 0.3025. */
-export const BACKDROP_ALPHA = 0.3025;
+/** Main-canvas device pixel ratio recovered from the world transform `a = dpr * cam.scale` set by the renderer. */
+function contextDpr(ctx: Ctx, cam: CameraState): number {
+  return cacheDpr(typeof ctx.getTransform === "function" ? ctx.getTransform().a / Math.max(cam.scale || 1, 0.01) : 1);
+}
 
 export function drawParallaxBackdrop(
   ctx: Ctx,
@@ -84,22 +97,34 @@ export function drawParallaxBackdrop(
   tMs: number,
   reducedMotion: boolean
 ): void {
-  ctx.fillStyle = COLORS.bgCanvas;
-  ctx.fillRect(0, 0, viewW, viewH);
-
   const bg = getBackdropImage();
   if (bg && bg.naturalWidth > 0 && bg.naturalHeight > 0) {
     const scale = Math.max(viewH / bg.naturalHeight, 1);
     const tileW = bg.naturalWidth * scale;
     const tileH = bg.naturalHeight * scale;
     const scroll = (cam.x * 0.25) % tileW;
-    ctx.save();
-    // The old 0.55 backdrop under a 0.45 bgCanvas scrim, folded into one alpha: 0.55 * (1 - 0.45). No full-screen scrim fill.
-    ctx.globalAlpha = BACKDROP_ALPHA;
-    for (let x = -scroll; x < viewW; x += tileW) {
-      ctx.drawImage(bg, x, (viewH - tileH) * 0.5, tileW, tileH);
+    const yOff = (viewH - tileH) * 0.5;
+    const baked = getBakedBackdrop(bg, tileW, tileH, contextDpr(ctx, cam));
+    if (baked) {
+      // Opaque baked tiles (bgCanvas + backdrop at BACKDROP_ALPHA) cover the view; only fill margins they leave.
+      if (yOff > 0) {
+        ctx.fillStyle = COLORS.bgCanvas;
+        ctx.fillRect(0, 0, viewW, yOff);
+        ctx.fillRect(0, yOff + tileH, viewW, viewH - yOff - tileH);
+      }
+      for (let x = -scroll; x < viewW; x += tileW) ctx.drawImage(baked, x, yOff, tileW, tileH);
+    } else {
+      ctx.fillStyle = COLORS.bgCanvas;
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.save();
+      // The old 0.55 backdrop under a 0.45 bgCanvas scrim, folded into one alpha: 0.55 * (1 - 0.45). No full-screen scrim fill.
+      ctx.globalAlpha = BACKDROP_ALPHA;
+      for (let x = -scroll; x < viewW; x += tileW) ctx.drawImage(bg, x, yOff, tileW, tileH);
+      ctx.restore();
     }
-    ctx.restore();
+  } else {
+    ctx.fillStyle = COLORS.bgCanvas;
+    ctx.fillRect(0, 0, viewW, viewH);
   }
 
   // Subtle vertical parallax rack gridlines.
@@ -116,12 +141,16 @@ export function drawParallaxBackdrop(
 
   if (!reducedMotion) {
     const sweepX = ((tMs / 6500) % 1) * (viewW + 200) - 100;
-    const grad = ctx.createLinearGradient(sweepX, 0, sweepX + 140, 0);
-    grad.addColorStop(0, rgba(COLORS.accentHealthy, 0));
-    grad.addColorStop(0.5, rgba(COLORS.accentHealthy, 0.04));
-    grad.addColorStop(1, rgba(COLORS.accentHealthy, 0));
-    ctx.fillStyle = grad;
-    ctx.fillRect(sweepX, 0, 140, viewH);
+    const strip = getCachedSweep(COLORS.accentHealthy);
+    if (strip) ctx.drawImage(strip, sweepX, 0, 140, viewH);
+    else {
+      const grad = ctx.createLinearGradient(sweepX, 0, sweepX + 140, 0);
+      grad.addColorStop(0, rgba(COLORS.accentHealthy, 0));
+      grad.addColorStop(0.5, rgba(COLORS.accentHealthy, 0.04));
+      grad.addColorStop(1, rgba(COLORS.accentHealthy, 0));
+      ctx.fillStyle = grad;
+      ctx.fillRect(sweepX, 0, 140, viewH);
+    }
   }
 
   // Zone boundary telemetry markers in world space.
@@ -146,37 +175,6 @@ export function drawParallaxBackdrop(
     ctx.setLineDash([]);
     ctx.fillStyle = rgba(COLORS.accentHealthy, 0.7);
     ctx.fillText(z.label, sx + 8, 12);
-  }
-  ctx.restore();
-}
-
-/** Rack-floor tile edge in world units. */
-const FLOOR_TILE = 48;
-const floorPatterns = new WeakMap<Ctx, WeakMap<HTMLImageElement, CanvasPattern | null>>();
-
-/** One repeating floor pattern per (ctx, tile), or null when the tile is undecoded or the context cannot transform patterns. */
-function floorPattern(ctx: Ctx, tile: HTMLImageElement): CanvasPattern | null {
-  if (!(tile.naturalWidth > 0 && tile.naturalHeight > 0) || typeof ctx.createPattern !== "function") return null;
-  let byTile = floorPatterns.get(ctx);
-  if (!byTile) {
-    byTile = new WeakMap();
-    floorPatterns.set(ctx, byTile);
-  }
-  if (!byTile.has(tile)) {
-    const p = ctx.createPattern(tile, "repeat");
-    byTile.set(tile, p && typeof p.setTransform === "function" ? p : null);
-  }
-  return byTile.get(tile) ?? null;
-}
-
-/** Fallback: clipped per-tile loop, used whenever no transformable pattern is available. */
-function drawTiledFloor(ctx: Ctx, tile: HTMLImageElement, px: number, py: number, w: number, h: number): void {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(px, py, w, h);
-  ctx.clip();
-  for (let ty = py; ty < py + h; ty += FLOOR_TILE) {
-    for (let tx = px; tx < px + w; tx += FLOOR_TILE) ctx.drawImage(tile, tx, ty, FLOOR_TILE, FLOOR_TILE);
   }
   ctx.restore();
 }
@@ -224,33 +222,22 @@ export function drawPlatformsAndProps(
   ctx.restore();
 
   // Solid tiled rack-floor platforms with glowing cyber top rails.
-  const pattern = tile ? floorPattern(ctx, tile) : null;
+  // Each platform is baked once (base, tiled floor, scrim, border, rail) and blitted; without an offscreen canvas it paints live.
+  const readyTile = tile && tile.naturalWidth > 0 && tile.naturalHeight > 0 ? tile : null;
+  const dpr = contextDpr(ctx, cam);
   for (const plat of bp.platforms) {
     if (plat.x + plat.width < minX || plat.x > maxX) continue;
     const px = plat.x - cam.x;
     const py = plat.y - cam.y;
-    ctx.fillStyle = COLORS.bgSurface;
-    ctx.fillRect(px, py, plat.width, plat.height);
-    if (tile) {
-      if (pattern) {
-        // Anchor the 48-unit tile grid at the platform's top-left corner, exactly like the per-tile loop.
-        pattern.setTransform({ a: FLOOR_TILE / tile.naturalWidth, b: 0, c: 0, d: FLOOR_TILE / tile.naturalHeight, e: px, f: py });
-        ctx.fillStyle = pattern;
-        ctx.fillRect(px, py, plat.width, plat.height);
-      } else drawTiledFloor(ctx, tile, px, py, plat.width, plat.height);
-      ctx.fillStyle = rgba(COLORS.bgCanvas, 0.34);
-      ctx.fillRect(px, py, plat.width, plat.height);
+    const baked = getBakedPlatform(plat, readyTile, dpr);
+    if (baked) {
+      ctx.drawImage(baked, px, py, plat.width, plat.height);
+      continue;
     }
-
-    ctx.strokeStyle = COLORS.borderTelemetry;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(px + 0.5, py + 0.5, plat.width - 1, plat.height - 1);
-
-    // Top neon edge rail.
-    ctx.fillStyle = rgba(COLORS.accentHealthy, 0.85);
-    ctx.fillRect(px, py, plat.width, 3);
-    ctx.fillStyle = rgba(COLORS.accentHealthy, 0.22);
-    ctx.fillRect(px, py + 3, plat.width, 4);
+    ctx.save();
+    ctx.translate(px, py);
+    paintPlatform(ctx, plat.width, plat.height, readyTile);
+    ctx.restore();
   }
 }
 
@@ -261,11 +248,7 @@ export function drawSpawnAndGoal(ctx: Ctx, view: ActionGameView, cam: CameraStat
   const sy = blueprint.spawn.y + 44 - cam.y;
   if (sx > -90 && sx < cam.viewWidth + 90) {
     const pulse = 0.5 + 0.5 * Math.sin(tMs / 420);
-    const glow = ctx.createRadialGradient(sx, sy - 26, 4, sx, sy - 26, 46);
-    glow.addColorStop(0, rgba(COLORS.accentHealthy, 0.22 + 0.14 * pulse));
-    glow.addColorStop(1, rgba(COLORS.accentHealthy, 0));
-    ctx.fillStyle = glow;
-    ctx.fillRect(sx - 46, sy - 72, 92, 92);
+    drawCachedGlow(ctx, COLORS.accentHealthy, 0.22 + 0.14 * pulse, sx, sy - 26, 46);
     if (spawnImg) {
       ctx.drawImage(spawnImg, sx - 28, sy - 56, 56, 56);
     } else {
@@ -285,11 +268,7 @@ export function drawSpawnAndGoal(ctx: Ctx, view: ActionGameView, cam: CameraStat
     const bossAlive = view.sim.enemies.some((e) => e.behavior === "boss" && e.hp > 0);
     const color = bossAlive ? COLORS.dangerSla : COLORS.accentHealthy;
     const pulse = 1 + 0.04 * Math.sin(tMs / 350);
-    const glow = ctx.createRadialGradient(gx, gy, 6, gx, gy, 74);
-    glow.addColorStop(0, rgba(color, bossAlive ? 0.26 : 0.4));
-    glow.addColorStop(1, rgba(color, 0));
-    ctx.fillStyle = glow;
-    ctx.fillRect(gx - 74, gy - 74, 148, 148);
+    drawCachedGlow(ctx, color, bossAlive ? 0.26 : 0.4, gx, gy, 74);
 
     ctx.save();
     ctx.strokeStyle = rgba(color, bossAlive ? 0.55 : 0.95);

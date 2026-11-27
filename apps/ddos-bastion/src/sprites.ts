@@ -8,6 +8,7 @@ import {
   getThreatSprite
 } from "./sprite-assets";
 import { landSquash } from "./combat-fx";
+import { drawCachedGlow } from "./scenery-cache";
 import { COLORS, FONTS, beamColor, protocolCode, rgba, threatColor } from "./theme";
 import { drawTierPrestigeBase, nodeTierScale, upgradePopTransform } from "./upgrade-fx";
 
@@ -32,11 +33,7 @@ function drawShadow(ctx: Ctx, y: number, rx: number, ry: number, alpha = 0.5): v
 }
 
 function drawAura(ctx: Ctx, y: number, radius: number, color: string, alpha: number): void {
-  const glow = ctx.createRadialGradient(0, y, 0, 0, y, radius);
-  glow.addColorStop(0, rgba(color, alpha));
-  glow.addColorStop(1, rgba(color, 0));
-  ctx.fillStyle = glow;
-  ctx.fillRect(-radius, y - radius, radius * 2, radius * 2);
+  drawCachedGlow(ctx, color, alpha, 0, y, radius);
 }
 
 function poly(ctx: Ctx, pts: readonly (readonly [number, number])[]): void {

@@ -300,6 +300,20 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
   const upgradeBursts: UpgradeBurst[] = [];
   const combatFx = createCombatFx();
   const heatFor = createHeatCache();
+  // Container size from ResizeObserver, so frames never force a synchronous layout read once observed.
+  let obsW = 0;
+  let obsH = 0;
+  const resizeObs =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver((entries) => {
+          const box = entries[0]?.contentRect;
+          if (box && box.width > 0 && box.height > 0) {
+            obsW = Math.round(box.width);
+            obsH = Math.round(box.height);
+          }
+        })
+      : null;
+  resizeObs?.observe(container);
 
   function observe(events: readonly SimulationEvent[], view: GameView, nowMs: number): void {
     combatFx.observe(events, view, nowMs, prefersReducedMotion());
@@ -370,8 +384,8 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
 
   function render(view: GameView, nowMs: number): void {
     if (!ctx) return;
-    const w = container.clientWidth;
-    const h = container.clientHeight;
+    const w = obsW > 0 ? obsW : container.clientWidth;
+    const h = obsH > 0 ? obsH : container.clientHeight;
     const dpr = effectiveDpr(window.devicePixelRatio);
     if (w !== cw || h !== ch || dpr !== cdpr) {
       cw = w;
@@ -386,7 +400,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     if (w <= 0 || h <= 0 || baseLayout.cellSize <= 0) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
+    ctx.imageSmoothingQuality = "medium";
     ctx.fillStyle = COLORS.bgCanvas;
     ctx.fillRect(0, 0, w, h);
     const reducedMotion = prefersReducedMotion();
