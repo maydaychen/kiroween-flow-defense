@@ -50,6 +50,23 @@ describe("DDoS Bastion HUD (fake DOM)", () => {
     expect(seg.children.map(textOf)).toEqual(["1x", "HALT"]);
   });
 
+  it("renders the mute button's locked, on, and muted states", () => {
+    const { root, hud } = mount();
+    const mute = findOne(root, "mute");
+    hud.setMuted(false, true);
+    expect(mute.textContent).toBe("enable sound");
+    expect(mute.classList.contains("locked")).toBe(true);
+    expect(mute.getAttribute("aria-pressed")).toBe("false");
+    hud.setMuted(false, false);
+    expect(mute.textContent).toBe("sound on");
+    expect(mute.classList.contains("locked")).toBe(false);
+    expect(mute.getAttribute("aria-pressed")).toBe("false");
+    hud.setMuted(true, false);
+    expect(mute.textContent).toBe("muted");
+    expect(mute.classList.contains("locked")).toBe(false);
+    expect(mute.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("keeps a fixed boss meter and corridor markers instead of rebuilding the intel DOM on boss damage", () => {
     const { root, hud } = mount();
     const intel = findOne(root, "intel-bar");

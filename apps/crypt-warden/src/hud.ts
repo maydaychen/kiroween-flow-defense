@@ -23,7 +23,7 @@ export interface Hud {
   readonly canvas: HTMLCanvasElement;
   readonly stage: HTMLElement;
   update(view: GameView, inspector: Inspector | null): void;
-  setMuted(muted: boolean): void;
+  setMuted(muted: boolean, locked?: boolean): void;
   /** Shows (or clears, with null) the best-record panel on the victory sheet. */
   setRecord(outcome: RecordOutcome | null): void;
   /** Clears the whole-run appliance history. Call when a run restarts. */
@@ -379,10 +379,14 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
     feedLog.sync(view.feed);
   }
 
-
-  function setMuted(muted: boolean): void {
-    mute.textContent = muted ? "muted" : "sound on";
-    mute.setAttribute("aria-pressed", String(muted));
+  function setMuted(muted: boolean, locked = false): void {
+    const mode = muted ? "muted" : locked ? "locked" : "on";
+    set("mute", mode, (m) => {
+      mute.textContent = m === "muted" ? "muted" : m === "locked" ? "enable sound" : "sound on";
+      mute.setAttribute("aria-pressed", String(m === "muted"));
+      mute.classList.toggle("locked", m === "locked");
+      mute.title = m === "locked" ? "Browser paused autoplay -- click once to enable sound" : "";
+    });
   }
 
   function setRecord(o: RecordOutcome | null): void {

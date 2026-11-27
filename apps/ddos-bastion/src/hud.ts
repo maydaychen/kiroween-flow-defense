@@ -31,7 +31,7 @@ export interface Hud {
   readonly canvas: HTMLCanvasElement;
   readonly stage: HTMLElement;
   update(view: ActionGameView, skills: readonly SkillCardSummary[]): void;
-  setMuted(muted: boolean): void;
+  setMuted(muted: boolean, locked?: boolean): void;
   resetRun(): void;
 }
 
@@ -327,9 +327,14 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
     overlay.update(view);
   }
 
-  function setMuted(muted: boolean): void {
-    mute.textContent = muted ? "muted" : "sound on";
-    mute.setAttribute("aria-pressed", String(muted));
+  function setMuted(muted: boolean, locked = false): void {
+    const mode = muted ? "muted" : locked ? "locked" : "on";
+    set("mute", mode, (m) => {
+      mute.textContent = m === "muted" ? "muted" : m === "locked" ? "enable sound" : "sound on";
+      mute.setAttribute("aria-pressed", String(m === "muted"));
+      mute.classList.toggle("locked", m === "locked");
+      mute.title = m === "locked" ? "Browser paused autoplay -- click once to enable sound" : "";
+    });
   }
 
   function resetRun(): void {

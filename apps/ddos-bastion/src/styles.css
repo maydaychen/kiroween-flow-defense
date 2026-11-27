@@ -119,6 +119,7 @@ button:focus-visible { outline: 2px solid var(--accent-healthy); outline-offset:
 .boss-btn { border-color: rgba(236, 72, 153, 0.65); background: rgba(236, 72, 153, 0.14); color: #f9a8d4; }
 .boss-btn:hover { background: rgba(236, 72, 153, 0.25); }
 .mute[aria-pressed="true"] { color: var(--danger-sla); }
+.mute.locked { border-color: var(--accent-healthy); color: var(--accent-healthy); }
 
 .start {
   border: 1px solid var(--accent-waf);

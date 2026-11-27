@@ -70,8 +70,13 @@ function boot(): void {
       setSpeed: (sp) => game.setSpeed(sp),
       openBlueprint: () => studio.open(blueprint),
       toggleMute: () => {
-        audio.setMuted(!audio.muted);
-        hud.setMuted(audio.muted);
+        if (!audio.muted && !audio.running) {
+          audio.unlock();
+        } else {
+          audio.setMuted(!audio.muted);
+          if (!audio.muted) audio.unlock();
+        }
+        hud.setMuted(audio.muted, !audio.running);
       },
       setTargeting: (mode) => game.setTargeting(mode),
       upgrade: () => game.upgradeSelected(),
@@ -88,14 +93,14 @@ function boot(): void {
         }
       }
     });
-    if (wasMuted) hud.setMuted(true);
 
     const renderer = createRenderer(hud.canvas, hud.stage);
     const s: Session = { game, audio, hud, renderer, leftDown: false, recorded: false };
     session = s;
 
-    // Studio buttons are click handlers, so unlocking here lets the demo play sound immediately.
-    if (opts?.unlockAudio && !wasMuted) audio.unlock();
+    // Try to start audio right away. Browsers that block autoplay keep the context suspended and the HUD shows "enable sound".
+    if (!wasMuted) audio.unlock();
+    hud.setMuted(audio.muted, !audio.running);
     if (opts?.bossDemo) {
       // The demo deploys upgraded towers right away, so their evolved sprites cannot wait for idle time.
       warmUpgradeAssets();
@@ -153,7 +158,7 @@ function boot(): void {
     });
   }
 
-  // `?demo=boss` deep-links straight into the Boss Wave 5 Demo. Audio still waits for the first user gesture.
+  // `?demo=boss` deep-links straight into the Boss Wave 5 Demo. Audio unlocks at once when the browser allows it.
   if (isBossDemoLaunch(window.location.search)) mountWorld(buildBossDemoBlueprint(defaultBlueprint), { bossDemo: true });
   else mountWorld(defaultBlueprint);
 
@@ -163,10 +168,17 @@ function boot(): void {
     session.game.pointerCancel();
   });
 
-  // The first user gesture unlocks audio; later gestures retry a suspended context.
-  const unlock = (): void => session?.audio.unlock();
+  // Any user gesture retries a suspended or interrupted context. The mute button handles its own clicks.
+  const isMuteButton = (target: EventTarget | null): boolean => target instanceof Element && target.closest("button.mute") !== null;
+  const unlock = (e?: Event): void => {
+    if (!session || session.audio.muted || (e && isMuteButton(e.target))) return;
+    session.audio.unlock();
+    session.hud.setMuted(session.audio.muted, !session.audio.running);
+  };
   window.addEventListener("pointerdown", unlock, true);
   window.addEventListener("pointerup", unlock, true);
+  window.addEventListener("click", unlock, true);
+  window.addEventListener("touchend", unlock, true);
   window.addEventListener("keydown", unlock, true);
 
   window.addEventListener("keydown", (e) => {
@@ -210,6 +222,8 @@ function boot(): void {
       session.renderer.observe(events, session.game.view, ts);
       session.renderer.render(session.game.view, ts);
       session.hud.update(session.game.view, session.game.inspect());
+      // Cached setter: no DOM write unless the mute/locked state changed (e.g. an async resume() finished).
+      session.hud.setMuted(session.audio.muted, !session.audio.running);
       // First frame is on screen: load the Lv.2 / Lv.3 sprites in idle batches (schedules only once).
       scheduleIdleUpgradeWarmup();
       const sim = session.game.view.sim;

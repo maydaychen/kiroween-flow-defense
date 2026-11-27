@@ -30,6 +30,7 @@ export interface AudioEngine {
   resetRun(): void;
   close(): void;
   readonly muted: boolean;
+  readonly running: boolean;
 }
 
 const MASTER_LEVEL = 0.58;
@@ -100,7 +101,7 @@ export function createAudio(profile: AudioProfile, blueprint?: ActionWorldBluepr
         c.onstatechange = () => syncAmbience();
         sampler?.preload(c, () => syncAmbience());
       }
-      if (ctx && ctx.state === "suspended") void ctx.resume().then(syncAmbience, () => undefined);
+      if (ctx && ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().then(syncAmbience, () => undefined);
       syncAmbience();
     } catch {
       failed = true;
@@ -450,6 +451,7 @@ export function createAudio(profile: AudioProfile, blueprint?: ActionWorldBluepr
     setMuted,
     resetRun,
     close,
-    get muted(): boolean { return muted; }
+    get muted(): boolean { return muted; },
+    get running(): boolean { return ctx !== null && ctx.state === "running"; }
   };
 }

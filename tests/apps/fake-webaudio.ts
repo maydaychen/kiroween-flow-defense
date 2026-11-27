@@ -94,6 +94,10 @@ export class FakeAudioContext {
     return { isSample: true, url: data.url, duration: 2 };
   }
   resume(): Promise<void> {
+    if (this.state === "suspended" || this.state === "interrupted") {
+      this.state = "running";
+      this.onstatechange?.();
+    }
     return Promise.resolve();
   }
   close(): Promise<void> {

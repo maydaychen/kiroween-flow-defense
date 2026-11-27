@@ -118,6 +118,7 @@ button:focus-visible { outline: 2px solid var(--accent-lantern); outline-offset:
 .studio-btn { border-color: rgba(139, 92, 246, 0.65); color: #d8b4fe; }
 .studio-btn:hover { background: rgba(139, 92, 246, 0.16); }
 .mute[aria-pressed="true"] { color: var(--danger-blood); }
+.mute.locked { border-color: var(--accent-lantern); color: var(--accent-lantern); }
 
 .start {
   border: 1px solid var(--accent-lantern);

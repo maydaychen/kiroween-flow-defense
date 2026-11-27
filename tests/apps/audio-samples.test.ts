@@ -412,3 +412,61 @@ describe.each([
     third.close();
   });
 });
+
+/** Starts in a non-running state and ignores resume() until a user gesture is simulated, like a browser autoplay block. */
+class GatedAudioContext extends FakeAudioContext {
+  static initialState = "suspended";
+  static gestureAllowed = false;
+  override state = GatedAudioContext.initialState;
+  resumeCalls = 0;
+  override resume(): Promise<void> {
+    this.resumeCalls += 1;
+    return GatedAudioContext.gestureAllowed ? super.resume() : Promise.resolve();
+  }
+}
+
+describe.each([
+  { name: "crypt-warden", make: (): CryptAudioEngine => createCryptAudio(CRYPT_AUDIO, undefined, manifestFor("lantern")) },
+  { name: "ddos-bastion", make: (): BastionAudioEngine => createBastionAudio(BASTION_AUDIO, undefined, manifestFor("edge_cdn")) }
+])("$name autoplay-blocked unlock regression", ({ make }) => {
+  afterEach(() => {
+    GatedAudioContext.initialState = "suspended";
+    GatedAudioContext.gestureAllowed = false;
+  });
+
+  it.each(["suspended", "interrupted"])("reports running=false while %s, preloads BGM silently, and starts it after a later unlock()", async (initial) => {
+    setupAudioGlobals({});
+    GatedAudioContext.initialState = initial;
+    vi.stubGlobal("AudioContext", GatedAudioContext);
+    const audio = make();
+    expect(audio.running).toBe(false);
+
+    audio.unlock();
+    const ctx = FakeAudioContext.instances[0] as GatedAudioContext;
+    expect(ctx.state).toBe(initial);
+    expect(ctx.resumeCalls).toBe(1);
+    expect(audio.running).toBe(false);
+    expect(audio.muted).toBe(false);
+
+    await settle();
+    expect(FakeAudioContext.decodeCalls).toBeGreaterThan(0);
+    audio.beginFrame();
+    expect(bgmSources(ctx)).toHaveLength(0);
+    expect(audio.running).toBe(false);
+
+    GatedAudioContext.gestureAllowed = true;
+    audio.unlock();
+    expect(ctx.resumeCalls).toBe(2);
+    expect(ctx.state).toBe("running");
+    expect(audio.running).toBe(true);
+    await settle();
+    const loops = bgmSources(ctx);
+    expect(loops).toHaveLength(1);
+    expect(loops[0]?.starts).toHaveLength(1);
+
+    audio.unlock();
+    expect(ctx.resumeCalls).toBe(2);
+    audio.close();
+    expect(audio.running).toBe(false);
+  });
+});
