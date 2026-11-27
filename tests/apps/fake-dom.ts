@@ -63,6 +63,15 @@ export class FakeElement {
   append(...nodes: Array<FakeElement | { text: string }>): void {
     this.children.push(...nodes);
   }
+  get firstElementChild(): FakeElement | null {
+    return this.children.find((c): c is FakeElement => c instanceof FakeElement) ?? null;
+  }
+  removeChild<T extends FakeElement | { text: string }>(node: T): T {
+    const i = this.children.indexOf(node);
+    if (i < 0) throw new Error("NotFoundError: node is not a child");
+    this.children.splice(i, 1);
+    return node;
+  }
   replaceChildren(...nodes: Array<FakeElement | { text: string }>): void {
     this.replaceCount += 1;
     this.children = [...nodes];

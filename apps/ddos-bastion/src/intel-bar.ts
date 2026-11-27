@@ -158,8 +158,8 @@ export function createIntelBar(root: HTMLElement, blueprint: ActionWorldBlueprin
 
       const playerPct = corridorPercent(p.x + p.width / 2, w);
       set("mkPlayer", playerPct, (v) => {
-        mkPlayer.style.left = v;
-        fill.style.width = v;
+        mkPlayer.style.left = v; // Markers keep `left: %` so their own translate(-50%) centering stays intact.
+        fill.style.transform = `scaleX(${(Number.parseFloat(v) / 100).toFixed(3)})`;
       });
 
       const tracked = trackedBoss(deployed, sim.enemies);
@@ -181,7 +181,7 @@ export function createIntelBar(root: HTMLElement, blueprint: ActionWorldBlueprin
       const hp = boss ? Math.max(0, Math.round(boss.hp)) : 0;
       const maxHp = boss?.maxHp ?? tracked.type?.maxHp ?? bossType.maxHp;
       const frac = maxHp > 0 ? hp / maxHp : 0;
-      set("bossFill", `${(frac * 100).toFixed(1)}%`, (v) => (bossFill.style.width = v));
+      set("bossFill", `scaleX(${frac.toFixed(3)})`, (v) => (bossFill.style.transform = v));
       set("bossHp", `${hp}/${maxHp}`, (v) => (bossHp.textContent = v));
     }
   };

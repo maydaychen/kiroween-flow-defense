@@ -71,6 +71,14 @@ function track<T extends AudioNode>(list: AudioNode[], node: T): T {
   return node;
 }
 
+/** Successfully decoded buffers only, keyed `${url}@${sampleRate}`. In-flight work is never shared across banks. */
+const decodedBuffers = new Map<string, AudioBuffer>();
+
+/** Test hook: forget every cached decoded buffer. */
+export function clearDecodedBufferCache(): void {
+  decodedBuffers.clear();
+}
+
 function disconnectAll(nodes: readonly AudioNode[]): void {
   for (const n of nodes) try { n.disconnect(); } catch { /* Already disconnected. */ }
 }
@@ -89,14 +97,21 @@ export function createSampleBank(manifest: SampleBankManifest): SampleBank {
   function load(ctx: AudioContext, url: string, gen: number, signal?: AbortSignal): Promise<boolean> {
     const known = pending.get(url);
     if (known) return known;
+    const cacheKey = `${url}@${ctx.sampleRate}`;
     const job = (async (): Promise<boolean> => {
       try {
+        const hit = decodedBuffers.get(cacheKey); // Runs synchronously inside load(), before any await.
+        if (hit) {
+          buffers.set(url, hit);
+          return true;
+        }
         if (typeof fetch !== "function" || typeof ctx.decodeAudioData !== "function") return false;
         const res = await fetch(url, signal ? { signal } : undefined);
         if (gen !== generation || !res.ok) return false;
         const data = await res.arrayBuffer();
         if (gen !== generation) return false;
         const decoded = await ctx.decodeAudioData(data);
+        decodedBuffers.set(cacheKey, decoded); // A finished decode is valid for any context at this rate.
         if (gen !== generation) return false;
         buffers.set(url, decoded);
         return true;

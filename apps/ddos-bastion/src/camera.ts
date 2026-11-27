@@ -11,8 +11,9 @@ export interface CameraState {
   scale: number;
 }
 
+/** Device pixel ratio capped at 2 (fractional ratios kept); anything not finite and > 0 becomes 1. */
 export function effectiveDpr(v: number): number {
-  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 1;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(v, 2) : 1;
 }
 
 export function backingSize(cssPx: number, dpr: number): number {

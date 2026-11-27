@@ -1,6 +1,7 @@
 import type { PlacedNode, TargetingMode, ValidationIssue, WorldBlueprint } from "@kiroween/flow-defense-core";
-import { VOCAB, type GameView, type Inspector, type Speed } from "./game";
+import { FEED_LIMIT, VOCAB, type GameView, type Inspector, type Speed } from "./game";
 import { getBrandSpriteUrl, getNodeSpriteUrl, getThreatSpriteUrl } from "./sprite-assets";
+import { createFeedLog } from "./feed-log";
 import { KEYS_TEXT, bannerFor } from "./guidance";
 import { formatElapsed, type RecordOutcome } from "./records";
 import { drawNode } from "./sprites";
@@ -198,6 +199,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   const chron = el("section", "chronicle");
   chron.append(el("h2", "", VOCAB.chronicle));
   const log = el("ol", "", "", { "aria-live": "off" });
+  const feedLog = createFeedLog(log, FEED_LIMIT, (line) => el("li", line.kind === "info" ? "" : line.kind, line.text));
   chron.append(log);
   rail.append(dockWrap, insp, chron);
 
@@ -374,15 +376,9 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
   }
 
   function updateLog(view: GameView): void {
-    const first = view.feed[0]?.seq ?? 0;
-    const last = view.feed[view.feed.length - 1]?.seq ?? 0;
-    set("log", `${first}:${last}:${view.feed.length}`, () => {
-      log.replaceChildren(
-        ...view.feed.map((line) => el("li", line.kind === "info" ? "" : line.kind, line.text))
-      );
-      log.scrollTop = log.scrollHeight;
-    });
+    feedLog.sync(view.feed);
   }
+
 
   function setMuted(muted: boolean): void {
     mute.textContent = muted ? "muted" : "sound on";
@@ -401,6 +397,7 @@ export function createHud(root: HTMLElement, blueprint: WorldBlueprint, h: HudHa
 
   function resetRun(): void {
     runNodes.clear();
+    feedLog.reset(); // retry / Boss Demo restart the feed at seq 1.
     setRecord(null);
   }
 

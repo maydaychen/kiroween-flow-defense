@@ -5,8 +5,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActionEvent, ActionWorldBlueprint, SimulationEvent, WorldBlueprint } from "@kiroween/flow-defense-core";
 import { BASTION_AUDIO, createAudio as createBastionAudio, type AudioEngine as BastionAudioEngine } from "../../apps/ddos-bastion/src/audio";
 import { CRYPT_AUDIO, createAudio as createCryptAudio, type AudioEngine as CryptAudioEngine } from "../../apps/crypt-warden/src/audio";
-import { computePlaybackRate as bastionRate, pickRoundRobinIndex as bastionPick } from "../../apps/ddos-bastion/src/audio-sampler";
-import { computePlaybackRate as cryptRate, pickRoundRobinIndex as cryptPick, type SampleBankManifest } from "../../apps/crypt-warden/src/audio-sampler";
+import {
+  clearDecodedBufferCache as clearBastionBuffers,
+  computePlaybackRate as bastionRate,
+  createSampleBank as createBastionBank,
+  pickRoundRobinIndex as bastionPick
+} from "../../apps/ddos-bastion/src/audio-sampler";
+import {
+  clearDecodedBufferCache as clearCryptBuffers,
+  computePlaybackRate as cryptRate,
+  createSampleBank as createCryptBank,
+  pickRoundRobinIndex as cryptPick,
+  type SampleBankManifest
+} from "../../apps/crypt-warden/src/audio-sampler";
 import { FakeAudioContext, FakeNode, bgmSources, sfxSources, synthSources, urlOf } from "./fake-webaudio";
 
 const root = (relative: string): string => fileURLToPath(new URL(`../../${relative}`, import.meta.url));
@@ -80,7 +91,7 @@ describe.each([
     }
     expect(read(`${src}/main.ts`)).toContain('from "./audio-samples"');
     expect(lineCount(`${src}/audio.ts`)).toBeLessThanOrEqual(495);
-    expect(lineCount(`${src}/audio-sampler.ts`)).toBeLessThanOrEqual(270);
+    expect(lineCount(`${src}/audio-sampler.ts`)).toBeLessThanOrEqual(290);
   });
 });
 
@@ -121,6 +132,8 @@ function deferred(): { promise: Promise<void>; open: () => void } {
 const fetchSignals: Array<AbortSignal | undefined> = [];
 
 function setupAudioGlobals(gates: Gates): void {
+  clearCryptBuffers();
+  clearBastionBuffers();
   FakeAudioContext.instances = [];
   FakeAudioContext.decodeGate = gates.decode;
   FakeAudioContext.urlGates = gates.decodeByUrl;
@@ -310,5 +323,92 @@ describe("crypt-warden blueprint-driven chill layer", () => {
     expect(urls.filter((u) => u.startsWith("sample://fire-"))).toHaveLength(1);
     expect(urls.filter((u) => u.startsWith("sample://chill-"))).toHaveLength(1);
     audio.close();
+  });
+});
+
+describe.each([
+  { name: "crypt-warden", createBank: createCryptBank, clear: clearCryptBuffers },
+  { name: "ddos-bastion", createBank: createBastionBank, clear: clearBastionBuffers }
+])("$name decoded AudioBuffer reuse", ({ createBank, clear }) => {
+  const manifest: SampleBankManifest = { cues: { hit: { urls: ["sample://reuse-1"], gain: 0.5 } }, bgm: { url: "sample://reuse-bgm", gain: 0.2 } };
+  let fetches: string[] = [];
+  let gate: Promise<void> | undefined;
+
+  const asCtx = (c: FakeAudioContext): AudioContext => c as unknown as AudioContext;
+  const playHit = (bank: ReturnType<typeof createBank>, c: FakeAudioContext): boolean => {
+    const bus = c.createGain() as unknown as AudioNode;
+    return bank.play(asCtx(c), bus, null, "hit", { nowMs: 0 });
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clear();
+  });
+
+  function stubFetch(): void {
+    clear();
+    fetches = [];
+    FakeAudioContext.decodeCalls = 0;
+    // Abort-aware like the real fetch: an aborted request rejects once its gate opens.
+    vi.stubGlobal("fetch", async (url: string, init?: { signal?: AbortSignal }) => {
+      fetches.push(url);
+      await gate;
+      if (init?.signal?.aborted) throw new DOMException("aborted", "AbortError");
+      return { ok: true, arrayBuffer: async () => ({ url }) };
+    });
+  }
+
+  it("decodes again from scratch in a new bank after an older bank was closed mid-flight", async () => {
+    stubFetch();
+    const open = deferred();
+    gate = open.promise;
+    const oldCtx = new FakeAudioContext();
+    const oldBank = createBank(manifest);
+    oldBank.preload(asCtx(oldCtx));
+    oldBank.close();
+    gate = undefined;
+    const ctx = new FakeAudioContext();
+    const bank = createBank(manifest);
+    let ready = false;
+    bank.preload(asCtx(ctx), () => (ready = true));
+    open.open();
+    await settle();
+    expect(ready).toBe(true);
+    expect(playHit(bank, ctx)).toBe(true);
+    expect(playHit(oldBank, oldCtx)).toBe(false);
+    expect(fetches.filter((u) => u === "sample://reuse-1")).toHaveLength(2);
+    bank.close();
+  });
+
+  it("reuses a finished decode at the same sample rate without fetch or decodeAudioData, and refetches at another rate", async () => {
+    stubFetch();
+    gate = undefined;
+    const first = createBank(manifest);
+    first.preload(asCtx(new FakeAudioContext()));
+    await settle();
+    first.close();
+    expect(fetches).toHaveLength(2);
+    expect(FakeAudioContext.decodeCalls).toBe(2);
+
+    const ctx = new FakeAudioContext();
+    const second = createBank(manifest);
+    let ready = false;
+    second.preload(asCtx(ctx), () => (ready = true));
+    expect(playHit(second, ctx)).toBe(true);
+    await settle();
+    expect(ready).toBe(true);
+    expect(fetches).toHaveLength(2);
+    expect(FakeAudioContext.decodeCalls).toBe(2);
+    second.close();
+
+    const hiRate = new FakeAudioContext();
+    hiRate.sampleRate = 48000;
+    const third = createBank(manifest);
+    third.preload(asCtx(hiRate));
+    expect(playHit(third, hiRate)).toBe(false);
+    await settle();
+    expect(playHit(third, hiRate)).toBe(true);
+    expect(fetches).toHaveLength(4);
+    third.close();
   });
 });

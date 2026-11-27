@@ -68,16 +68,21 @@ describe("DDoS Bastion HUD (fake DOM)", () => {
       hud.update(game.view, game.skillSummaries());
     };
     setBossHp(1150);
-    expect(fill.style.width).toBe("100.0%");
+    expect(fill.style.transform).toBe("scaleX(1.000)");
+    expect(fill.style.width).toBeUndefined();
     expect(phase.textContent).toBe("ENGAGED");
     for (const v of [1100, 900, 700, 600]) setBossHp(v);
     expect(hp.textContent).toBe("600/1150");
     setBossHp(500);
     expect(phase.textContent).toBe("PHASE 2 // SURGE");
-    expect(fill.style.width).toBe(`${((500 / 1150) * 100).toFixed(1)}%`);
+    expect(fill.style.transform).toBe(`scaleX(${(500 / 1150).toFixed(3)})`);
     expect(intel.replaceCount).toBe(1);
     expect(findOne(root, "intel-chips").replaceCount).toBe(1);
     expect(player.style.left).toMatch(/^\d+\.\d%$/);
+    expect(player.style.transform).toBeUndefined();
+    const corridor = findOne(root, "corridor-fill");
+    expect(corridor.style.transform).toBe(`scaleX(${(Number.parseFloat(player.style.left ?? "0") / 100).toFixed(3)})`);
+    expect(corridor.style.width).toBeUndefined();
     expect(findOne(root, "intel-tag").textContent).toBe("Z03");
     // Zone 03 threats (escort + boss) lead the chip list.
     expect(textOf(findOne(root, "intel-chips").children[1] as FakeElement)).toContain("SYN Flood Tsunami");
@@ -94,7 +99,8 @@ describe("DDoS Bastion HUD (fake DOM)", () => {
     expect(cards[1]?.classList.contains("cd-nudge")).toBe(true);
     expect(cards[0]?.classList.contains("cd-nudge")).toBe(false);
     expect(findOne(root, "toast").hidden).toBe(true);
-    expect(findAll(root, "cd-fill")[1]?.style.width).toBe("0%");
+    expect(findAll(root, "cd-fill")[1]?.style.transform).toBe("scaleX(0)");
+    expect(findAll(root, "cd-fill")[1]?.style.width).toBeUndefined();
   });
 
   it("restarts the full cooldown shake on a second tap instead of letting the first timer cut it short", () => {

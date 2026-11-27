@@ -207,6 +207,9 @@ describe("DDoS Bastion viewport, camera, and deterministic PBT invariants", () =
     expect(effectiveDpr(0)).toBe(1);
     expect(effectiveDpr(Number.NaN)).toBe(1);
     expect(backingSize(800, 1.5)).toBe(1200);
+    expect(effectiveDpr(1.5)).toBe(1.5);
+    expect(effectiveDpr(3)).toBe(2);
+    expect(backingSize(800, 3)).toBe(1600);
     expect(frameDt(1000, "1x")).toBe(250);
     expect(frameDt(1000, "2x")).toBe(500);
     expect(frameDt(16, "pause")).toBe(0);

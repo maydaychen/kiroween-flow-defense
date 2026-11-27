@@ -7,15 +7,24 @@ const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const siteRoot = path.join(root, "dist-site");
 const port = Number(process.env.PORT ?? 4175);
 
-const MIME = {
+export const MIME = Object.freeze({
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
   ".svg": "image/svg+xml",
-  ".ico": "image/x-icon"
-};
+  ".ico": "image/x-icon",
+  ".mp3": "audio/mpeg"
+});
+
+/** Content-Type for a served file path, by lower-cased extension. */
+export function contentTypeFor(file) {
+  return MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
+}
 
 const BAD_REQUEST = Symbol("bad-request");
 
@@ -56,11 +65,13 @@ const server = http.createServer((req, res) => {
     res.end("Not found");
     return;
   }
-  const ext = path.extname(file).toLowerCase();
-  res.writeHead(200, { "Content-Type": MIME[ext] ?? "application/octet-stream" });
+  res.writeHead(200, { "Content-Type": contentTypeFor(file) });
   createReadStream(file).pipe(res);
 });
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`Showcase portal ready at http://localhost:${port}/`);
-});
+// Only listen when run directly, so tests can import the MIME table without opening a port.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  server.listen(port, "127.0.0.1", () => {
+    console.log(`Showcase portal ready at http://localhost:${port}/`);
+  });
+}

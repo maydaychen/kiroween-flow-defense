@@ -1,3 +1,4 @@
+import { getFlashSprite } from "./flash-cache";
 import { getBlockedSprite, getCoreSprite, getNodeSprite, getThreatSprite } from "./sprite-assets";
 import { COLORS, FIELD, rgba, threatColor, towerColor } from "./theme";
 import { drawLevelBadge, drawTierPrestigeBase, nodeTierScale, upgradePopTransform } from "./upgrade-fx";
@@ -191,8 +192,9 @@ export function drawThreat(
   cy: number,
   size: number,
   tMs: number,
-  seed: number
-): void {
+  seed: number,
+  flash = false
+): boolean {
   const u = size / 2;
   const period = THREAT_PERIOD_MS[blueprintId] ?? DEFAULT_PERIOD_MS;
   const phase = ((tMs + seed * 137) % period) / period;
@@ -238,10 +240,11 @@ export function drawThreat(
     ctx.translate(0, offsetY);
     ctx.rotate(angle);
     ctx.scale(scaleX, scaleY);
-    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    const lit = flash ? getFlashSprite(sprite, blueprintId) : null;
+    ctx.drawImage(lit ?? sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
     ctx.restore();
     ctx.restore();
-    return;
+    return lit !== null;
   }
   ctx.lineWidth = 1.5;
   switch (blueprintId) {
@@ -339,6 +342,7 @@ export function drawThreat(
     }
   }
   ctx.restore();
+  return false;
 }
 
 /** Gravestone on a blocked cell. */

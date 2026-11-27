@@ -1,3 +1,4 @@
+import { getFlashSprite } from "./flash-cache";
 import type { ActionPlayerState } from "@kiroween/flow-defense-core";
 import {
   getBlockedSprite,
@@ -218,7 +219,7 @@ export function drawNode(
   ctx.restore();
 }
 
-/** Draws one enemy/boss with distinct looping motion, facing flip, and aura. */
+/** Draws one enemy/boss with distinct looping motion, facing flip, and aura. Returns true when `flash` used a baked white sprite. */
 export function drawThreat(
   ctx: Ctx,
   blueprintId: string,
@@ -227,8 +228,9 @@ export function drawThreat(
   size: number,
   tMs: number,
   seed: number,
-  facing: 1 | -1 = -1
-): void {
+  facing: 1 | -1 = -1,
+  flash = false
+): boolean {
   const u = size / 2;
   const period = Object.hasOwn(THREAT_PERIOD_MS, blueprintId)
     ? (THREAT_PERIOD_MS[blueprintId] ?? DEFAULT_PERIOD_MS)
@@ -248,15 +250,17 @@ export function drawThreat(
     ctx.save();
     ctx.translate(0, offsetY);
     ctx.scale(-facing, 1);
-    ctx.drawImage(sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+    const lit = flash ? getFlashSprite(sprite, blueprintId) : null;
+    ctx.drawImage(lit ?? sprite, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
     ctx.restore();
     ctx.restore();
-    return;
+    return lit !== null;
   }
   ctx.beginPath();
   ctx.arc(0, 0, 0.45 * u * (1 + 0.06 * s), 0, Math.PI * 2);
   fillStroke(ctx, rgba(c, 0.4), c, 1.6);
   ctx.restore();
+  return false;
 }
 
 export function drawBlocked(ctx: Ctx, cx: number, cy: number, size: number): void {

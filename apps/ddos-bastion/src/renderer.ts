@@ -38,6 +38,19 @@ function drawBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
   ctx.fillRect(x, y, w * Math.min(1, Math.max(0, frac)), h);
 }
 
+/** Non-filter hit flash fallback: a brief phosphor halo over the struck enemy. */
+function drawHitHalo(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
+  const r = size * 0.6;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgba(COLORS.textPhosphor, 0.5));
+  g.addColorStop(1, rgba(COLORS.textPhosphor, 0));
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.restore();
+}
+
 function drawEnemies(
   ctx: CanvasRenderingContext2D,
   enemies: readonly ActiveActionEnemy[],
@@ -61,12 +74,9 @@ function drawEnemies(
     }
 
     const flashing = e.hitFlashMs > 0;
-    if (flashing) {
-      ctx.save();
-      ctx.filter = "brightness(2.2) saturate(0.25)";
-    }
-    drawThreat(ctx, e.blueprintId, cx, cy, Math.max(e.width, e.height), tMs, hashId(e.id), e.facing);
-    if (flashing) ctx.restore();
+    const size = Math.max(e.width, e.height);
+    // A baked white sprite replaces `ctx.filter`; without one (vector pose or no offscreen canvas) a soft halo marks the hit.
+    if (drawThreat(ctx, e.blueprintId, cx, cy, size, tMs, hashId(e.id), e.facing, flashing) === false && flashing) drawHitHalo(ctx, cx, cy, size);
     drawTurretWindup(ctx, e, cam);
 
     const bw = Math.max(36, e.width * 0.9);

@@ -1,12 +1,12 @@
-import { cellKey, sampleRoutePosition, type GridMap, type GridPoint } from "@kiroween/flow-defense-core";
+import { cellKey, sampleRoutePosition, type GridMap } from "@kiroween/flow-defense-core";
 import { cellCenter, type GameView, type Layout } from "./game";
 import { getBackdropImage, getGroundTile, getPathTile, getSpawnGateSprite } from "./sprite-assets";
 import { drawRune } from "./sprites";
 import { COLORS, FIELD, rgba } from "./theme";
-import { curb, dot, drawTile, edgeKey, glow, routeStarts, unit } from "./scenery-helpers";
+import { curb, dot, drawTile, edgeKey, glow, unit, type Routes } from "./scenery-helpers";
+import { createLayerCache, drawCachedLayer, routeTopology, type RouteTopology } from "./scenery-cache";
 
 type Ctx = CanvasRenderingContext2D;
-type Routes = readonly (readonly GridPoint[])[];
 
 const MIST_PER_ROUTE = 6;
 const MIST_CYCLE_MS = 14000;
@@ -16,23 +16,12 @@ const GROUND_VEIL = 0.24;
 const PATH_VEIL = 0.2;
 const DIRS = [[0, -1], [0, 1], [-1, 0], [1, 0]] as const;
 
-let groundCache: { key: string; canvas: HTMLCanvasElement } | null = null;
+const groundLayer = createLayerCache();
+const pathLayer = createLayerCache();
 
-/** Blit a static layer from an offscreen canvas, repainting only when `key` changes. Falls back to direct painting without a DOM. */
-function drawCached(ctx: Ctx, key: string, w: number, h: number, dpr: number, paint: (c: Ctx) => void): void {
-  const canvas = typeof document === "undefined" ? null : (groundCache?.canvas ?? document.createElement("canvas"));
-  const off = canvas?.getContext("2d") ?? null;
-  if (!canvas || !off) return paint(ctx);
-  if (groundCache?.key !== key) {
-    canvas.width = Math.max(1, Math.round(w * dpr));
-    canvas.height = Math.max(1, Math.round(h * dpr));
-    off.setTransform(dpr, 0, 0, dpr, 0, 0);
-    off.imageSmoothingEnabled = true;
-    off.imageSmoothingQuality = "high";
-    paint(off);
-    groundCache = { key, canvas };
-  }
-  ctx.drawImage(canvas, 0, 0, w, h);
+/** Repaint counters of the independent ground and path layers, for tests. */
+export function staticLayerPaints(): { ground: number; path: number } {
+  return { ground: groundLayer.paints, path: pathLayer.paints };
 }
 
 /** Cover-crop `img` into (x, y, w, h): uniform scale, centered, clipped, aspect ratio preserved. */
@@ -115,9 +104,9 @@ export function drawCemeteryGround(ctx: Ctx, l: Layout, map: GridMap, w: number,
   const tile = getGroundTile();
   const backdrop = getBackdropImage();
   const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a : 1;
-  const blocked = (map.blockedCells ?? []).map((c) => cellKey(c.x, c.y)).join(",");
-  const key = `${w}x${h}@${dpr}:${map.width}x${map.height}:${blocked}:${tile ? 1 : 0}:${backdrop ? 1 : 0}:${l.cellSize}:${l.offsetX}:${l.offsetY}`;
-  drawCached(ctx, key, w, h, dpr, (c) => paintGround(c, l, map, w, h, tile, backdrop));
+  // Pure backdrop: graves are drawn elsewhere, so blocked cells are not part of this key.
+  const key = `${w}x${h}@${dpr}:${map.width}x${map.height}:${tile ? 1 : 0}:${backdrop ? 1 : 0}:${l.cellSize}:${l.offsetX}:${l.offsetY}`;
+  drawCachedLayer(ctx, groundLayer, key, w, h, dpr, (c) => paintGround(c, l, map, w, h, tile, backdrop));
   // Flickering sconces stay live above the cached layer.
   const [gw, gh] = [map.width * l.cellSize, map.height * l.cellSize];
   [[-2, -2], [gw + 2, -2], [-2, gh + 2], [gw + 2, gh + 2]].forEach(([ox, oy], i) => {
@@ -140,10 +129,10 @@ function drawFallbackGate(ctx: Ctx, cx: number, cy: number, cs: number): void {
 }
 
 /** Haunted gate with a pulsing spectral portal glow on every unique route start. */
-function drawSpawnGates(ctx: Ctx, l: Layout, routes: Routes, t: number): void {
+function drawSpawnGates(ctx: Ctx, l: Layout, topo: RouteTopology, t: number): void {
   const cs = l.cellSize;
   const sprite = getSpawnGateSprite();
-  [...routeStarts(routes).values()].forEach((cell, i) => {
+  [...topo.starts.values()].forEach((cell, i) => {
     const c = cellCenter(l, cell.x, cell.y);
     glow(ctx, c.x, c.y, cs * 0.95, COLORS.accentSpectral, 0.08 + 0.1 * (0.5 + 0.5 * Math.sin(t / 520 + i * 1.3)));
     // Slightly smaller and nudged up so the path rune stays visible at the front threshold.
@@ -165,29 +154,11 @@ function drawMist(ctx: Ctx, l: Layout, routes: Routes, t: number): void {
   }
 }
 
-export function drawConsecratedPaths(ctx: Ctx, l: Layout, view: GameView, t: number): void {
+/** Static path layer: earth tiles, veil, and stone curbs on every side not joined by a route step. */
+function paintPaths(ctx: Ctx, l: Layout, topo: RouteTopology, tile: HTMLImageElement | null): void {
   const cs = l.cellSize;
-  const routes = view.sim.expandedRoutes;
-  const routeSet = new Set<string>();
-  const cells: GridPoint[] = [];
-  for (const cell of routes.flat()) {
-    const key = cellKey(cell.x, cell.y);
-    if (routeSet.has(key)) continue;
-    routeSet.add(key);
-    cells.push(cell);
-  }
-  const edgeSet = new Set<string>();
-  for (const route of routes) {
-    route.forEach((cell, i) => {
-      const next = route[i + 1];
-      if (next) edgeSet.add(edgeKey(cell, next));
-    });
-  }
-  const tile = getPathTile();
-  const flashing = view.effectsClockMs < view.effects.leakFlashUntilMs;
-  const runeColor = flashing ? rgba(COLORS.dangerBlood, 0.55 + 0.35 * Math.sin(t / 70)) : rgba(COLORS.textAsh, 0.3);
   const curbW = Math.max(2, cs * 0.07);
-  for (const cell of cells) {
+  for (const cell of topo.cells) {
     const x = l.offsetX + cell.x * cs;
     const y = l.offsetY + cell.y * cs;
     ctx.fillStyle = COLORS.routeEarth;
@@ -195,20 +166,32 @@ export function drawConsecratedPaths(ctx: Ctx, l: Layout, view: GameView, t: num
     else ctx.fillRect(x, y, cs, cs);
     ctx.fillStyle = rgba(COLORS.bgCanvas, PATH_VEIL);
     ctx.fillRect(x, y, cs, cs);
-    // Stone curb plus a faint mossy bevel on every side not joined by a route step, so parallel unconnected lanes stay walled.
+    // Stone curb plus a faint mossy bevel, so parallel unconnected lanes stay walled.
     for (const dir of DIRS) {
-      if (edgeSet.has(edgeKey(cell, { x: cell.x + dir[0], y: cell.y + dir[1] }))) continue;
+      if (topo.edges.has(edgeKey(cell, { x: cell.x + dir[0], y: cell.y + dir[1] }))) continue;
       curb(ctx, x, y, cs, dir, curbW * 0.5, curbW, rgba(FIELD.stone, 0.9));
       curb(ctx, x, y, cs, dir, curbW * 1.5, 1, rgba(FIELD.moss, 0.4));
     }
   }
+}
+
+export function drawConsecratedPaths(ctx: Ctx, l: Layout, view: GameView, t: number, w: number, h: number): void {
+  const cs = l.cellSize;
+  const routes = view.sim.expandedRoutes;
+  const topo = routeTopology(routes);
+  const tile = getPathTile();
+  const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a : 1;
+  // The tile flag flips once the path texture decodes, which must repaint the cached layer.
+  const key = `${w}x${h}@${dpr}:${cs}:${l.offsetX}:${l.offsetY}:${tile ? 1 : 0}:${topo.signature}`;
+  drawCachedLayer(ctx, pathLayer, key, w, h, dpr, (c) => paintPaths(c, l, topo, tile));
+  const flashing = view.effectsClockMs < view.effects.leakFlashUntilMs;
+  const runeColor = flashing ? rgba(COLORS.dangerBlood, 0.55 + 0.35 * Math.sin(t / 70)) : rgba(COLORS.textAsh, 0.3);
   drawMist(ctx, l, routes, t);
-  drawSpawnGates(ctx, l, routes, t);
+  drawSpawnGates(ctx, l, topo, t);
   // Runes go on top of the gates; spawn cells get a smaller rune on the gate's front threshold.
-  const starts = routeStarts(routes);
-  for (const cell of cells) {
+  for (const cell of topo.cells) {
     const c = cellCenter(l, cell.x, cell.y);
-    const spawn = starts.has(cellKey(cell.x, cell.y));
+    const spawn = topo.starts.has(cellKey(cell.x, cell.y));
     drawRune(ctx, c.x, spawn ? c.y + cs * 0.28 : c.y, spawn ? cs * 0.52 : cs, cell.x * 3 + cell.y * 5, runeColor);
   }
 }

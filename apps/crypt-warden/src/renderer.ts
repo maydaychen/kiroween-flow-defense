@@ -12,6 +12,7 @@ import {
 } from "./game";
 import { drawConsecratedPaths, drawCemeteryGround, drawNightAtmosphere } from "./scenery";
 import { drawNodeFoundations, drawOffPathScenery } from "./scenery-props";
+import { glowSprite } from "./scenery-cache";
 import { drawBlocked, drawCore, drawNode, drawShockRing, drawThreat, type Recoil } from "./sprites";
 import { COLORS, FONTS, rgba, towerColor } from "./theme";
 import { UPGRADE_FX_MS, drawUpgradeBurst, type UpgradeBurst } from "./upgrade-fx";
@@ -28,6 +29,7 @@ export interface Renderer {
 }
 
 const HIT_FLASH_MS = 90;
+const LANTERN_ALPHA = 0.14;
 const SHAKE_MS = 180;
 const CALLOUT_MS = 750;
 const CALLOUT_THROTTLE_MS = 650;
@@ -80,8 +82,11 @@ function drawGraves(f: Frame): void {
   }
 }
 
+/** Each lamp is its own `screen` blit of a cached radial sprite, so overlapping lamps blend exactly as before. */
 function drawLanternLight(f: Frame): void {
   const { ctx, l, view } = f;
+  if (view.sim.nodes.length === 0) return;
+  const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a || 1 : 1;
   ctx.save();
   ctx.globalCompositeOperation = "screen";
   for (const node of view.sim.nodes) {
@@ -89,8 +94,13 @@ function drawLanternLight(f: Frame): void {
     if (!bp) continue;
     const c = cellCenter(l, node.x, node.y);
     const r = getNodeRange(bp, node.level) * l.cellSize;
+    const sprite = glowSprite(towerColor(bp.id), LANTERN_ALPHA, r, dpr);
+    if (sprite) {
+      ctx.drawImage(sprite.canvas, c.x - sprite.size / 2, c.y - sprite.size / 2, sprite.size, sprite.size);
+      continue;
+    }
     const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
-    g.addColorStop(0, rgba(towerColor(bp.id), 0.14));
+    g.addColorStop(0, rgba(towerColor(bp.id), LANTERN_ALPHA));
     g.addColorStop(1, rgba(towerColor(bp.id), 0));
     ctx.fillStyle = g;
     ctx.fillRect(c.x - r, c.y - r, r * 2, r * 2);
@@ -183,6 +193,19 @@ function drawBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
   ctx.fillRect(x, y, w * Math.min(1, Math.max(0, frac)), h);
 }
 
+/** Non-filter hit flash fallback: a brief pale halo over the struck undead. */
+function drawHitHalo(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
+  const r = size * 0.5;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgba(COLORS.textParchment, 0.5));
+  g.addColorStop(1, rgba(COLORS.textParchment, 0));
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.restore();
+}
+
 function drawThreats(f: Frame, hitFlashUntil: ReadonlyMap<string, number>): void {
   const { ctx, l, view, t } = f;
   const bpMax = view.maxSlowMs;
@@ -198,12 +221,8 @@ function drawThreats(f: Frame, hitFlashUntil: ReadonlyMap<string, number>): void
       ctx.fillRect(px - l.cellSize, py - l.cellSize, l.cellSize * 2, l.cellSize * 2);
     }
     const flashing = (hitFlashUntil.get(th.id) ?? 0) > t;
-    if (flashing) {
-      ctx.save();
-      ctx.filter = "brightness(2.3) saturate(0.2)";
-    }
-    drawThreat(ctx, th.blueprintId, px, py, l.cellSize, t, hashId(th.id));
-    if (flashing) ctx.restore();
+    // A baked white sprite replaces `ctx.filter`; without one (vector pose or no offscreen canvas) a soft halo marks the hit.
+    if (drawThreat(ctx, th.blueprintId, px, py, l.cellSize, t, hashId(th.id), flashing) === false && flashing) drawHitHalo(ctx, px, py, l.cellSize);
     const bw = l.cellSize * 0.7;
     const bx = px - bw / 2;
     const by = py - l.cellSize * 0.58;
@@ -385,7 +404,7 @@ export function createRenderer(canvas: HTMLCanvasElement, container: HTMLElement
     // Only the exit cores recoil, so `layout` stays clean for pointer hit-testing and hover preview.
     const f: Frame = { ctx, l: baseLayout, view, t: nowMs, w, h };
     drawCemeteryGround(ctx, baseLayout, map, w, h, nowMs);
-    drawConsecratedPaths(ctx, baseLayout, view, nowMs);
+    drawConsecratedPaths(ctx, baseLayout, view, nowMs, w, h);
     drawOffPathScenery(ctx, baseLayout, view, w, h);
     drawGraves(f);
     drawLanternLight(f);

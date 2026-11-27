@@ -72,6 +72,9 @@ export function planPlatformProps(
   return props;
 }
 
+/** Backdrop opacity over the bgCanvas base: 0.55 * (1 - 0.45) = 0.3025. */
+export const BACKDROP_ALPHA = 0.3025;
+
 export function drawParallaxBackdrop(
   ctx: Ctx,
   cam: CameraState,
@@ -91,16 +94,13 @@ export function drawParallaxBackdrop(
     const tileH = bg.naturalHeight * scale;
     const scroll = (cam.x * 0.25) % tileW;
     ctx.save();
-    ctx.globalAlpha = 0.55;
+    // The old 0.55 backdrop under a 0.45 bgCanvas scrim, folded into one alpha: 0.55 * (1 - 0.45). No full-screen scrim fill.
+    ctx.globalAlpha = BACKDROP_ALPHA;
     for (let x = -scroll; x < viewW; x += tileW) {
       ctx.drawImage(bg, x, (viewH - tileH) * 0.5, tileW, tileH);
     }
     ctx.restore();
   }
-
-  // Subtle dark phosphor scrim so foreground entities stay crisp.
-  ctx.fillStyle = rgba(COLORS.bgCanvas, 0.45);
-  ctx.fillRect(0, 0, viewW, viewH);
 
   // Subtle vertical parallax rack gridlines.
   ctx.strokeStyle = rgba(COLORS.borderTelemetry, 0.18);
@@ -150,6 +150,37 @@ export function drawParallaxBackdrop(
   ctx.restore();
 }
 
+/** Rack-floor tile edge in world units. */
+const FLOOR_TILE = 48;
+const floorPatterns = new WeakMap<Ctx, WeakMap<HTMLImageElement, CanvasPattern | null>>();
+
+/** One repeating floor pattern per (ctx, tile), or null when the tile is undecoded or the context cannot transform patterns. */
+function floorPattern(ctx: Ctx, tile: HTMLImageElement): CanvasPattern | null {
+  if (!(tile.naturalWidth > 0 && tile.naturalHeight > 0) || typeof ctx.createPattern !== "function") return null;
+  let byTile = floorPatterns.get(ctx);
+  if (!byTile) {
+    byTile = new WeakMap();
+    floorPatterns.set(ctx, byTile);
+  }
+  if (!byTile.has(tile)) {
+    const p = ctx.createPattern(tile, "repeat");
+    byTile.set(tile, p && typeof p.setTransform === "function" ? p : null);
+  }
+  return byTile.get(tile) ?? null;
+}
+
+/** Fallback: clipped per-tile loop, used whenever no transformable pattern is available. */
+function drawTiledFloor(ctx: Ctx, tile: HTMLImageElement, px: number, py: number, w: number, h: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(px, py, w, h);
+  ctx.clip();
+  for (let ty = py; ty < py + h; ty += FLOOR_TILE) {
+    for (let tx = px; tx < px + w; tx += FLOOR_TILE) ctx.drawImage(tile, tx, ty, FLOOR_TILE, FLOOR_TILE);
+  }
+  ctx.restore();
+}
+
 export function drawPlatformsAndProps(
   ctx: Ctx,
   bp: ActionWorldBlueprint,
@@ -193,27 +224,23 @@ export function drawPlatformsAndProps(
   ctx.restore();
 
   // Solid tiled rack-floor platforms with glowing cyber top rails.
+  const pattern = tile ? floorPattern(ctx, tile) : null;
   for (const plat of bp.platforms) {
     if (plat.x + plat.width < minX || plat.x > maxX) continue;
     const px = plat.x - cam.x;
     const py = plat.y - cam.y;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(px, py, plat.width, plat.height);
-    ctx.clip();
     ctx.fillStyle = COLORS.bgSurface;
     ctx.fillRect(px, py, plat.width, plat.height);
     if (tile) {
-      const tileSize = 48;
-      for (let ty = py; ty < py + plat.height; ty += tileSize) {
-        for (let tx = px; tx < px + plat.width; tx += tileSize) {
-          ctx.drawImage(tile, tx, ty, tileSize, tileSize);
-        }
-      }
+      if (pattern) {
+        // Anchor the 48-unit tile grid at the platform's top-left corner, exactly like the per-tile loop.
+        pattern.setTransform({ a: FLOOR_TILE / tile.naturalWidth, b: 0, c: 0, d: FLOOR_TILE / tile.naturalHeight, e: px, f: py });
+        ctx.fillStyle = pattern;
+        ctx.fillRect(px, py, plat.width, plat.height);
+      } else drawTiledFloor(ctx, tile, px, py, plat.width, plat.height);
       ctx.fillStyle = rgba(COLORS.bgCanvas, 0.34);
       ctx.fillRect(px, py, plat.width, plat.height);
     }
-    ctx.restore();
 
     ctx.strokeStyle = COLORS.borderTelemetry;
     ctx.lineWidth = 1.5;

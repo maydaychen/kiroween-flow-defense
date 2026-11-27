@@ -1,0 +1,165 @@
+import { cellKey, type GridMap, type GridPoint } from "@kiroween/flow-defense-core";
+import { edgeKey, routeStarts, type Routes } from "./scenery-helpers";
+import { rgba } from "./theme";
+
+type Ctx = CanvasRenderingContext2D;
+
+/** Static route topology, derived once per `sim.expandedRoutes` array (stable across simulation steps). */
+export interface RouteTopology {
+  /** Unique route cells in first-visit order. */
+  readonly cells: readonly GridPoint[];
+  readonly cellKeys: ReadonlySet<string>;
+  /** Undirected edges between consecutive route cells (see `edgeKey`). */
+  readonly edges: ReadonlySet<string>;
+  readonly starts: ReadonlyMap<string, GridPoint>;
+  /** Cell-exact signature of every route, safe to embed in cache keys. */
+  readonly signature: string;
+}
+
+const topologies = new WeakMap<Routes, RouteTopology>();
+const mapSignatures = new WeakMap<GridMap, string>();
+const stats = { topologyScans: 0, mapScans: 0 };
+
+/** Counters for tests: how many times a topology or map signature was actually rebuilt. */
+export function sceneryCacheStats(): Readonly<typeof stats> {
+  return { ...stats };
+}
+
+export function routeTopology(routes: Routes): RouteTopology {
+  const hit = topologies.get(routes);
+  if (hit) return hit;
+  stats.topologyScans += 1;
+  const cellKeys = new Set<string>();
+  const cells: GridPoint[] = [];
+  const edges = new Set<string>();
+  const parts: string[] = [];
+  for (const route of routes) {
+    const sig: string[] = [];
+    route.forEach((cell, i) => {
+      const key = cellKey(cell.x, cell.y);
+      sig.push(`${cell.x},${cell.y}`);
+      if (!cellKeys.has(key)) {
+        cellKeys.add(key);
+        cells.push(cell);
+      }
+      const next = route[i + 1];
+      if (next) edges.add(edgeKey(cell, next));
+    });
+    parts.push(sig.join(";"));
+  }
+  const topo: RouteTopology = { cells, cellKeys, edges, starts: routeStarts(routes), signature: parts.join("|") };
+  topologies.set(routes, topo);
+  return topo;
+}
+
+/** `WxH:blocked cells` signature of a blueprint map, cached per map object. */
+export function mapSignature(map: GridMap): string {
+  const hit = mapSignatures.get(map);
+  if (hit !== undefined) return hit;
+  stats.mapScans += 1;
+  const sig = `${map.width}x${map.height}:${(map.blockedCells ?? []).map((c) => `${c.x},${c.y}`).join(";")}`;
+  mapSignatures.set(map, sig);
+  return sig;
+}
+
+/** One independent offscreen slot per static layer, so layers never evict each other. */
+export interface LayerCache {
+  key: string | null;
+  canvas: HTMLCanvasElement | null;
+  /** Number of repaints, for tests and profiling. */
+  paints: number;
+}
+
+export function createLayerCache(): LayerCache {
+  return { key: null, canvas: null, paints: 0 };
+}
+
+function offscreen(existing: HTMLCanvasElement | null): { canvas: HTMLCanvasElement; off: Ctx } | null {
+  if (typeof document === "undefined") return null;
+  const canvas = existing ?? document.createElement("canvas");
+  const off = canvas.getContext("2d");
+  return off ? { canvas, off } : null;
+}
+
+function prepare(canvas: HTMLCanvasElement, off: Ctx, w: number, h: number, dpr: number): void {
+  canvas.width = Math.max(1, Math.round(w * dpr));
+  canvas.height = Math.max(1, Math.round(h * dpr));
+  off.setTransform(dpr, 0, 0, dpr, 0, 0);
+  off.imageSmoothingEnabled = true;
+  off.imageSmoothingQuality = "high";
+  off.clearRect(0, 0, w, h);
+}
+
+/** Blit a full-viewport static layer from its own slot, repainting only when `key` changes. Paints directly without a DOM. */
+export function drawCachedLayer(ctx: Ctx, layer: LayerCache, key: string, w: number, h: number, dpr: number, paint: (c: Ctx) => void): void {
+  const slot = offscreen(layer.canvas);
+  if (!slot) return paint(ctx);
+  layer.canvas = slot.canvas;
+  if (layer.key !== key) {
+    prepare(slot.canvas, slot.off, w, h, dpr);
+    paint(slot.off);
+    layer.key = key;
+    layer.paints += 1;
+  }
+  ctx.drawImage(slot.canvas, 0, 0, w, h);
+}
+
+/** Square sprite of `size` CSS px centered on its own origin, rendered at `dpr`. */
+export interface CachedSprite {
+  canvas: HTMLCanvasElement;
+  /** CSS-pixel edge length matching the backing store exactly. */
+  size: number;
+}
+
+function renderSprite(minSize: number, dpr: number, paint: (c: Ctx, half: number) => void): CachedSprite | null {
+  const slot = offscreen(null);
+  if (!slot || !(minSize > 0)) return null;
+  const px = Math.max(1, Math.ceil(minSize * dpr));
+  const size = px / dpr;
+  prepare(slot.canvas, slot.off, size, size, dpr);
+  paint(slot.off, size / 2);
+  return { canvas: slot.canvas, size };
+}
+
+/** Single-entry sprite slot keyed by a caller string (e.g. `cellSize@dpr`). */
+export function createSpriteSlot(): { get(key: string, minSize: number, dpr: number, paint: (c: Ctx, half: number) => void): CachedSprite | null; readonly paints: number } {
+  let cur: { key: string; sprite: CachedSprite | null } | null = null;
+  let paints = 0;
+  return {
+    get(key, minSize, dpr, paint) {
+      if (cur?.key !== key) {
+        cur = { key, sprite: renderSprite(minSize, dpr, paint) };
+        paints += 1;
+      }
+      return cur.sprite;
+    },
+    get paints() {
+      return paints;
+    }
+  };
+}
+
+const GLOW_LIMIT = 48;
+/** A smooth radial falloff upscales invisibly, so lamp sprites stay small no matter how wide the range is. */
+const GLOW_MAX_PX = 256;
+const glowSprites = new Map<string, CachedSprite | null>();
+
+/**
+ * One radial light (`alpha` at the center fading to 0 at `radius`) pre-rasterized per (color, alpha, radius, dpr).
+ * Callers blit it lamp by lamp, so per-lamp `screen` compositing keeps its exact blend semantics.
+ */
+export function glowSprite(color: string, alpha: number, radius: number, dpr: number): CachedSprite | null {
+  const key = `${color}:${alpha}:${radius}@${dpr}`;
+  if (glowSprites.has(key)) return glowSprites.get(key) ?? null;
+  if (glowSprites.size >= GLOW_LIMIT) glowSprites.clear();
+  const res = Math.min(dpr, GLOW_MAX_PX / Math.max(1, radius * 2));
+  const sprite = renderSprite(radius * 2, res, (c, half) => {
+    const g = c.createRadialGradient(half, half, 0, half, half, radius);
+    g.addColorStop(0, rgba(color, alpha));
+    g.addColorStop(1, rgba(color, 0));
+    c.fillStyle = g;
+    c.fillRect(0, 0, half * 2, half * 2);
+  });
+  glowSprites.set(key, sprite);
+  return sprite;
+}

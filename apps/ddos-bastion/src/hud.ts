@@ -1,6 +1,7 @@
 import type { ActionWorldBlueprint, ValidationIssue } from "@kiroween/flow-defense-core";
 import { createCachedSetter, el } from "./dom";
-import { SLA_ALARM_RATIO, VOCAB, zoneForX, type ActionGameView, type SkillCardSummary, type Speed } from "./game";
+import { FEED_LIMIT, SLA_ALARM_RATIO, VOCAB, zoneForX, type ActionGameView, type SkillCardSummary, type Speed } from "./game";
+import { createFeedLog } from "./feed-log";
 import { createIntelBar } from "./intel-bar";
 import { formatDuration, incidentIdFromBlueprint } from "./postmortem";
 import { createRunOverlay } from "./run-overlay";
@@ -215,6 +216,7 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
   const chron = el("section", "chronicle");
   chron.append(el("h2", "", VOCAB.chronicle));
   const log = el("ol", "", "", { "aria-live": "off" });
+  const feedLog = createFeedLog(log, FEED_LIMIT, (line) => el("li", line.kind === "info" ? "" : line.kind, line.text));
   chron.append(log);
   rail.append(dockWrap, controlsBox, chron);
 
@@ -253,13 +255,9 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
   }
 
   function updateLog(view: ActionGameView): void {
-    const first = view.feed[0]?.seq ?? 0;
-    const last = view.feed[view.feed.length - 1]?.seq ?? 0;
-    set("log", `${first}:${last}:${view.feed.length}`, () => {
-      log.replaceChildren(...view.feed.map((line) => el("li", line.kind === "info" ? "" : line.kind, line.text)));
-      log.scrollTop = log.scrollHeight;
-    });
+    feedLog.sync(view.feed);
   }
+
 
   function update(view: ActionGameView, skills: readonly SkillCardSummary[]): void {
     const { sim } = view;
@@ -302,7 +300,8 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
       if (!ref) return;
       const { slot, blueprint: bp, damage, upgradeCost } = sk;
       const cdFrac = bp.cooldownMs > 0 ? Math.min(1, Math.max(0, slot.cooldownRemainingMs / bp.cooldownMs)) : 0;
-      set(`skCd${i}`, `${Math.round((1 - cdFrac) * 100)}%`, (v) => (ref.cdBar.style.width = v));
+      // Compositor-only fill: scaleX on a full-width bar instead of a layout-triggering width.
+      set(`skCd${i}`, `scaleX(${Math.round((1 - cdFrac) * 100) / 100})`, (v) => (ref.cdBar.style.transform = v));
       set(`skReady${i}`, String(slot.cooldownRemainingMs <= 0), (v) => ref.card.classList.toggle("on-cd", v !== "true"));
       set(`skTier${i}`, String(slot.level), (v) => {
         const lv = Number(v);
@@ -335,6 +334,7 @@ export function createHud(root: HTMLElement, blueprint: ActionWorldBlueprint, h:
 
   function resetRun(): void {
     cache.clear();
+    feedLog.reset(); // retry / Boss Demo restart the feed at seq 1.
   }
 
   return { canvas, stage: canvasWrap, update, setMuted, resetRun };

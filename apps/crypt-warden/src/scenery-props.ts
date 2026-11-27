@@ -1,6 +1,7 @@
 import { cellKey } from "@kiroween/flow-defense-core";
 import { cellCenter, type GameView, type Layout } from "./game";
 import { dot, planOffPathProps, type PropPlacement, type SceneryPropKind } from "./scenery-helpers";
+import { createSpriteSlot, mapSignature, routeTopology } from "./scenery-cache";
 import { getSceneryProp } from "./sprite-assets";
 import { COLORS, FIELD, rgba } from "./theme";
 
@@ -66,8 +67,8 @@ export function drawOffPathScenery(ctx: Ctx, l: Layout, view: GameView, w: numbe
   const { blueprint, expandedRoutes, nodes } = view.sim;
   const map = blueprint.map;
   const occupied = nodes.map((n) => cellKey(n.x, n.y)).sort();
-  const sig = (cells: readonly { x: number; y: number }[]): string => cells.map((c) => `${c.x},${c.y}`).join(";");
-  const planKey = `${map.width}x${map.height}:${expandedRoutes.map(sig).join("|")}:${sig(map.blockedCells ?? [])}:${occupied.join(";")}`;
+  // Route and map signatures are cached per object; only the occupied set (build/sell) is rebuilt per frame.
+  const planKey = `${mapSignature(map)}:${routeTopology(expandedRoutes).signature}:${occupied.join(";")}`;
   if (plan?.key !== planKey) plan = { key: planKey, props: planOffPathProps(map, expandedRoutes, new Set(occupied)) };
   const props = plan.props;
   const alpha = easeAlpha(view.buildId !== null);
@@ -109,33 +110,50 @@ function octagon(ctx: Ctx, cx: number, cy: number, r: number): void {
   ctx.closePath();
 }
 
-/** Carved stone plinth under every placed tower. */
+/** Carved stone plinth centered on (cx, cy), the tower cell center. */
+function paintFoundation(ctx: Ctx, cx: number, cy: number, cs: number): void {
+  ctx.fillStyle = rgba(COLORS.bgCanvas, 0.5);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + cs * 0.3, cs * 0.4, cs * 0.12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  octagon(ctx, cx, cy + cs * 0.04, cs * 0.42);
+  ctx.fillStyle = FIELD.stone;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1.5, cs * 0.04);
+  ctx.strokeStyle = COLORS.borderStone;
+  ctx.stroke();
+  // Bevel: a darker inset face with a thin lit upper edge.
+  octagon(ctx, cx, cy + cs * 0.04, cs * 0.33);
+  ctx.fillStyle = rgba(COLORS.bgCanvas, 0.38);
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = rgba(COLORS.textAsh, 0.22);
+  ctx.stroke();
+  // Rim rivets at the four diagonal corners.
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx = 0, sy = 0], i) => {
+    dot(ctx, cx + sx * cs * 0.3, cy + cs * 0.04 + sy * cs * 0.3, Math.max(1.2, cs * 0.028), rgba(i % 2 === 0 ? COLORS.accentSpectral : COLORS.accentLantern, 0.6));
+  });
+}
+
+const foundationSlot = createSpriteSlot();
+
+/** Repaint count of the cached plinth sprite, for tests. */
+export function foundationPaints(): number {
+  return foundationSlot.paints;
+}
+
+/** Plinth under every placed tower, blitted from one sprite cached per (cellSize, dpr). */
 export function drawNodeFoundations(ctx: Ctx, l: Layout, view: GameView): void {
   const cs = l.cellSize;
+  if (view.sim.nodes.length === 0 || !(cs > 0)) return;
+  const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a || 1 : 1;
+  // The plinth spans about +/-0.45 cells around the center; pad for the stroke.
+  const sprite = foundationSlot.get(`${cs}@${dpr}`, cs + 6, dpr, (c, half) => paintFoundation(c, half, half, cs));
   ctx.save();
   for (const node of view.sim.nodes) {
     const c = cellCenter(l, node.x, node.y);
-    ctx.fillStyle = rgba(COLORS.bgCanvas, 0.5);
-    ctx.beginPath();
-    ctx.ellipse(c.x, c.y + cs * 0.3, cs * 0.4, cs * 0.12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    octagon(ctx, c.x, c.y + cs * 0.04, cs * 0.42);
-    ctx.fillStyle = FIELD.stone;
-    ctx.fill();
-    ctx.lineWidth = Math.max(1.5, cs * 0.04);
-    ctx.strokeStyle = COLORS.borderStone;
-    ctx.stroke();
-    // Bevel: a darker inset face with a thin lit upper edge.
-    octagon(ctx, c.x, c.y + cs * 0.04, cs * 0.33);
-    ctx.fillStyle = rgba(COLORS.bgCanvas, 0.38);
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = rgba(COLORS.textAsh, 0.22);
-    ctx.stroke();
-    // Rim rivets at the four diagonal corners.
-    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx = 0, sy = 0], i) => {
-      dot(ctx, c.x + sx * cs * 0.3, c.y + cs * 0.04 + sy * cs * 0.3, Math.max(1.2, cs * 0.028), rgba(i % 2 === 0 ? COLORS.accentSpectral : COLORS.accentLantern, 0.6));
-    });
+    if (sprite) ctx.drawImage(sprite.canvas, c.x - sprite.size / 2, c.y - sprite.size / 2, sprite.size, sprite.size);
+    else paintFoundation(ctx, c.x, c.y, cs);
   }
   ctx.restore();
 }
