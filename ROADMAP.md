@@ -69,6 +69,11 @@
 
 ## 最近验证
 
+- `2026-11-28 00:03` GitHub 公开建库（`maydaychen/kiroween-flow-defense`）、Pages 自动部署流水线配置与三端实机浏览器复验通过：
+  - **Pages 部署与真实外链**：新增 [deploy-pages.yml](.github/workflows/deploy-pages.yml)（`pnpm check` + `SITE_ORIGIN=https://maydaychen.github.io/kiroween-flow-defense pnpm build:site`），并于 [portal/index.html](portal/index.html) 与 [README.md](README.md) 补全真实仓库、`.kiro/` 索引及线上试玩链接；同步收敛 [tests/apps/enhancements.test.ts](tests/apps/enhancements.test.ts) 仅放行 `maydaychen/kiroween-flow-defense`；
+  - **内置浏览器实机验收与截图刷新**：于 `http://localhost:4175/`（`1280x720`）逐页核验新版 Portal、Crypt Warden `?demo=boss`（`25` 张 `.webp` + 品牌 PNG、`KeyU` 升级、Lich Boss 血条与 `screen` 光晕）与 DDoS Bastion `?demo=boss`（`25` 张 `.webp`、无损平铺地砖、`scaleX` 冷却/Boss 血条与走廊进度条），全链路 `0` 控制台 / 页面 / 404 报错；三张实机截图均按标准 sRGB 重导出至 `docs/screenshots/`（总计 `1,062,714` bytes）；
+  - **全量门禁通过**：`pnpm check && SITE_ORIGIN=https://maydaychen.github.io/kiroween-flow-defense pnpm build:site` 退出码 `0`（核心 `37` + 应用 `396` 全过）。
+
 - `2026-11-27 10:12` 双游戏性能优化两批次（`8faffda` + 本次资源批）、Codex 交叉复审收敛与全量自动化门禁通过：
   - **批次 A（`8faffda`，渲染 / HUD / 音频 / MIME）**：[Crypt Warden](apps/crypt-warden/src/scenery-cache.ts) 拆出路径/底座/单灯固定尺寸 `screen` 光晕离屏缓存（`WeakMap` 静态拓扑签名）；[DDoS Bastion](apps/ddos-bastion/src/side-scroll-scenery.ts) 平台地砖改 `CanvasPattern` 单次填充并合并背景暗幕混合（`globalAlpha = 0.3025`），HUD 进度/血条/冷却条改用 `transform: scaleX()` 走合成层；双端用按需 `flash-cache.ts` 替换 `ctx.filter` 受击闪白，日志改增量 `feed-log.ts` 追加，`audio-sampler.ts` 按 `url@sampleRate` 安全缓存已解码 `AudioBuffer`；主画布保留完整设备原生 DPR，仅离屏缓存通过 `cacheDpr` 上限设为 `2`；[preview-site.mjs](scripts/preview-site.mjs) 补全 MIME 并用 `realpathSync` 支持符号链接启动；
   - **批次 B（无损 WebP 与分级预热）**：保留 `brand-spirit.png`、`brand-noc-spirit.png` 与 `docs/screenshots/portal.png`，将两端共 `50` 张 `256x256` 精灵与门户两张游戏截图（`crypt-warden` 先转 sRGB 再编码）用 `cwebp -lossless -z 9` 转为原尺寸无损 `.webp`（共缩减约 `1.62 MB` / `-31.4%`）；各端 `8` 张 `Lv.2 / Lv.3` 进化贴图延后至首帧后经 `requestIdleCallback` 分批预热，并在升级、`Blueprint Lab` 或 `?demo=boss` 需要时按需立即加载；

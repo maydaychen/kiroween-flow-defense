@@ -7,6 +7,17 @@ An open-source **Kiroween 2026 (`Skeleton Crew`)** submission pairing a determin
 - **World #1 (`apps/crypt-warden`)**: Gothic graveyard **Grid Tower Defense** (`mode: "grid-flow"`)
 - **World #2 (`apps/ddos-bastion`)**: Mario-style **2D Side-Scrolling Cyber Action Platformer** (`mode: "side-scroll-2d"`) where the 4 cloud services (`CDN`, `LIM`, `WAF`, `POOL`) are active, upgradable `Lv.1 -> Lv.3` hero skills
 
+## Live Playable Demo (No Login Required)
+
+| Entry | Link |
+| --- | --- |
+| Unified Showcase Portal | <https://maydaychen.github.io/kiroween-flow-defense/> |
+| Crypt Warden (`grid-flow`) -- Boss Wave 5 Demo (`?demo=boss`) | <https://maydaychen.github.io/kiroween-flow-defense/crypt-warden/?demo=boss> |
+| DDoS Bastion (`side-scroll-2d`) -- Boss Arena Demo (`?demo=boss`) | <https://maydaychen.github.io/kiroween-flow-defense/ddos-bastion/?demo=boss> |
+| Public Source Repo | <https://github.com/maydaychen/kiroween-flow-defense> |
+
+The site is rebuilt and deployed by [`.github/workflows/deploy-pages.yml`](./.github/workflows/deploy-pages.yml) on every push to `main` (after `pnpm check` passes). Drop `?demo=boss` from either game URL to play from the start.
+
 ![Unified Dual-World Showcase Portal](docs/screenshots/portal.png)
 
 ## Why Skeleton Crew? Architecture at a Glance

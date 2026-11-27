@@ -420,7 +420,14 @@ describe("Showcase Portal: Boss Demo deep links, Skeleton Crew reuse panel, and 
       expect(html).toContain(tag);
     }
     expect(html).not.toMatch(/\/Users\//);
-    expect(html).not.toMatch(/github\.com/i);
+    // The only GitHub URLs allowed are the real public repository and its subpaths.
+    const repo = "https://github.com/maydaychen/kiroween-flow-defense";
+    const githubUrls = html.match(/[a-z]*:?\/?\/?[\w.-]*github\.com[^\s"'<>]*/gi) ?? [];
+    expect(githubUrls.length).toBeGreaterThan(0);
+    for (const url of githubUrls) {
+      if (url.startsWith("https://")) expect(url === repo || url.startsWith(`${repo}/`), url).toBe(true);
+      else expect(url, url).toBe("github.com/maydaychen/kiroween-flow-defense");
+    }
   });
 
   it("buildSite() copies docs/screenshots/portal.png byte-for-byte to og-portal.png in a fresh temp dir", async () => {
