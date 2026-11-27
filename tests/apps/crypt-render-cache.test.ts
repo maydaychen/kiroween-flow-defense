@@ -8,7 +8,7 @@ import { flashBakeCount } from "../../apps/crypt-warden/src/flash-cache";
 import { createGame } from "../../apps/crypt-warden/src/game";
 import { createRenderer } from "../../apps/crypt-warden/src/renderer";
 import { drawCemeteryGround, drawConsecratedPaths, staticLayerPaints } from "../../apps/crypt-warden/src/scenery";
-import { glowSprite, mapSignature, routeTopology, sceneryCacheStats } from "../../apps/crypt-warden/src/scenery-cache";
+import { GLOW_STAMP_PX, drawGlow, glowStamp, mapSignature, resetSceneryCaches, routeTopology, sceneryCacheStats } from "../../apps/crypt-warden/src/scenery-cache";
 import { foundationPaints } from "../../apps/crypt-warden/src/scenery-props";
 import { drawThreat } from "../../apps/crypt-warden/src/sprites";
 
@@ -47,6 +47,8 @@ beforeEach(() => {
   vi.stubGlobal("document", doc);
   sprites.path = null;
   sprites.threat = null;
+  // Module-level caches would otherwise carry keys and counters between tests, making the suite order-dependent.
+  resetSceneryCaches();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -147,8 +149,8 @@ describe("crypt-warden renderer lantern light, plinths, and hit flash (H1 + M2)"
     const game = placedGame();
     renderer.render(game.view, 0);
     const plinths = foundationPaints();
-    const sprite = glowSprite("#000000", 0.5, 10, 2);
-    expect(glowSprite("#000000", 0.5, 10, 2)).toBe(sprite);
+    const stamp = glowStamp("#000000", 0.5);
+    expect(glowStamp("#000000", 0.5)).toBe(stamp);
     rec.calls.length = 0;
     renderer.render(game.view, 16);
     renderer.render(game.view, 32);
@@ -161,6 +163,38 @@ describe("crypt-warden renderer lantern light, plinths, and hit flash (H1 + M2)"
     const plinthBlits = rec.calls.filter((c) => c.op === "drawImage" && c.composite !== "screen" && c.args[0] !== lampSprite && doc.canvases.some((k) => k === c.args[0]) && c.args[3] !== 1280);
     expect(plinthBlits).toHaveLength(4); // 2 towers x 2 frames from one cached plinth sprite.
     expect(new Set(plinthBlits.map((c) => c.args[0])).size).toBe(1);
+  });
+
+  it("scales one fixed-size glow stamp per color to 49+ lamp radii without rebuilding it", () => {
+    const rec = recordingCtx({ dpr: 3 });
+    const radii = Array.from({ length: 60 }, (_, i) => 12 + i * 7.25);
+    const canvasesBefore = doc.canvases.length;
+    for (let pass = 0; pass < 3; pass += 1) {
+      for (const r of radii) drawGlow(rec.ctx, "#13e384", 0.3, 100, 50, r);
+    }
+    expect(doc.canvases.length).toBe(canvasesBefore + 1); // One stamp for all 60 radii x 3 frames.
+    const stamp = doc.canvases.at(-1)!;
+    expect([stamp.width, stamp.height]).toEqual([GLOW_STAMP_PX, GLOW_STAMP_PX]);
+    expect(stamp.rec.count("createRadialGradient")).toBe(1);
+    const blits = rec.calls.filter((c) => c.op === "drawImage");
+    expect(blits).toHaveLength(radii.length * 3);
+    expect(new Set(blits.map((c) => c.args[0]))).toEqual(new Set([stamp]));
+    blits.slice(0, radii.length).forEach((c, i) => {
+      const r = radii[i]!;
+      expect(c.args.slice(1)).toEqual([100 - r, 50 - r, r * 2, r * 2]);
+    });
+    expect(rec.count("createRadialGradient")).toBe(0);
+    // A different color gets its own stamp; a different dpr or radius never does.
+    expect(glowStamp("#13e384", 0.3)).toBe(stamp);
+    expect(glowStamp("#ffbf47", 0.3)).not.toBe(stamp);
+  });
+
+  it("rasterizes offscreen caches at most at 2x while the main canvas keeps a native 3x ratio", () => {
+    const { ctx } = recordingCtx({ dpr: 3 });
+    const view = viewFor(bp);
+    drawCemeteryGround(ctx, layout, view.sim.blueprint.map, 1280, 720, 0);
+    const ground = doc.canvases.at(-1)!;
+    expect([ground.width, ground.height]).toEqual([2560, 1440]);
   });
 
   it("draws a baked white sprite instead of ctx.filter, baking once per (img, key)", () => {

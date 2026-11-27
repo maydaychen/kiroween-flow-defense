@@ -12,7 +12,7 @@ import {
 } from "./game";
 import { drawConsecratedPaths, drawCemeteryGround, drawNightAtmosphere } from "./scenery";
 import { drawNodeFoundations, drawOffPathScenery } from "./scenery-props";
-import { glowSprite } from "./scenery-cache";
+import { drawGlow } from "./scenery-cache";
 import { drawBlocked, drawCore, drawNode, drawShockRing, drawThreat, type Recoil } from "./sprites";
 import { COLORS, FONTS, rgba, towerColor } from "./theme";
 import { UPGRADE_FX_MS, drawUpgradeBurst, type UpgradeBurst } from "./upgrade-fx";
@@ -82,28 +82,17 @@ function drawGraves(f: Frame): void {
   }
 }
 
-/** Each lamp is its own `screen` blit of a cached radial sprite, so overlapping lamps blend exactly as before. */
+/** Each lamp is its own `screen` blit of one cached per-color stamp scaled to its range, so overlapping lamps blend exactly as before. */
 function drawLanternLight(f: Frame): void {
   const { ctx, l, view } = f;
   if (view.sim.nodes.length === 0) return;
-  const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a || 1 : 1;
   ctx.save();
   ctx.globalCompositeOperation = "screen";
   for (const node of view.sim.nodes) {
     const bp = view.sim.blueprint.nodeTypes.find((n) => n.id === node.blueprintId);
     if (!bp) continue;
     const c = cellCenter(l, node.x, node.y);
-    const r = getNodeRange(bp, node.level) * l.cellSize;
-    const sprite = glowSprite(towerColor(bp.id), LANTERN_ALPHA, r, dpr);
-    if (sprite) {
-      ctx.drawImage(sprite.canvas, c.x - sprite.size / 2, c.y - sprite.size / 2, sprite.size, sprite.size);
-      continue;
-    }
-    const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
-    g.addColorStop(0, rgba(towerColor(bp.id), LANTERN_ALPHA));
-    g.addColorStop(1, rgba(towerColor(bp.id), 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(c.x - r, c.y - r, r * 2, r * 2);
+    drawGlow(ctx, towerColor(bp.id), LANTERN_ALPHA, c.x, c.y, getNodeRange(bp, node.level) * l.cellSize);
   }
   ctx.restore();
 }

@@ -69,6 +69,12 @@
 
 ## 最近验证
 
+- `2026-11-27 10:12` 双游戏性能优化两批次（`8faffda` + 本次资源批）、Codex 交叉复审收敛与全量自动化门禁通过：
+  - **批次 A（`8faffda`，渲染 / HUD / 音频 / MIME）**：[Crypt Warden](apps/crypt-warden/src/scenery-cache.ts) 拆出路径/底座/单灯固定尺寸 `screen` 光晕离屏缓存（`WeakMap` 静态拓扑签名）；[DDoS Bastion](apps/ddos-bastion/src/side-scroll-scenery.ts) 平台地砖改 `CanvasPattern` 单次填充并合并背景暗幕混合（`globalAlpha = 0.3025`），HUD 进度/血条/冷却条改用 `transform: scaleX()` 走合成层；双端用按需 `flash-cache.ts` 替换 `ctx.filter` 受击闪白，日志改增量 `feed-log.ts` 追加，`audio-sampler.ts` 按 `url@sampleRate` 安全缓存已解码 `AudioBuffer`；主画布保留完整设备原生 DPR，仅离屏缓存通过 `cacheDpr` 上限设为 `2`；[preview-site.mjs](scripts/preview-site.mjs) 补全 MIME 并用 `realpathSync` 支持符号链接启动；
+  - **批次 B（无损 WebP 与分级预热）**：保留 `brand-spirit.png`、`brand-noc-spirit.png` 与 `docs/screenshots/portal.png`，将两端共 `50` 张 `256x256` 精灵与门户两张游戏截图（`crypt-warden` 先转 sRGB 再编码）用 `cwebp -lossless -z 9` 转为原尺寸无损 `.webp`（共缩减约 `1.62 MB` / `-31.4%`）；各端 `8` 张 `Lv.2 / Lv.3` 进化贴图延后至首帧后经 `requestIdleCallback` 分批预热，并在升级、`Blueprint Lab` 或 `?demo=boss` 需要时按需立即加载；
+  - **Codex 两线复审与收敛**：批次 A（`0 P0 / 0 P1 / 2 P2 / 2 P3`）与批次 B（`0 P0 / 0 P1 / 1 P2 / 0 P3`）共 `3 P2 + 2 P3` 项已全数交由 `claude-opus-5.5` 修复并新增乱序与缓存隔离校验；
+  - **全量自动化门禁通过**：`pnpm check && pnpm build:site` 退出码 `0`（`4` 套 TS `0` 错误、核心 `37` 用例、应用 `396` 用例含 `dwebp` 实解与乱序校验、Power 与双蓝图均通过）；内核与 `power/` 零改动，全部应用 `.ts <= 499` 行，零本机绝对路径残留；`http://localhost:4175/` 已重启加载并经 `curl` 验证 `.webp` / `.mp3` / `.png` 响应头正确（注：因当前会话未挂载 Hub 窗口，内置浏览器子代理在本次优化后实机视觉检查受阻，待重新挂载 Hub 窗口后可随时补看）。
+
 - `2026-11-27 02:25` 双游戏全量体验升级（`C1`--`C6`、`D1`--`D10`、`G1`--`G7`）、Codex 两轮交叉复审修复与实时 Chromium 验收通过：
   - **内核与 Power 基础设施**：`applyCommand` / `applyActionCommand` 新增结构化 `RejectionCode`；`NodeBlueprint` 支持可选 `upgradeRangeBonus` / `upgradeIntervalScale`、`ThreatBlueprint` 支持可选 `spawnOnDeath`（入口压缩间距并分离分析器 `unopposedBreachDamage`）；`Action` 内核支持 Boss 50% 血量二阶段、踩 Boss 弹开、掉坑扣 `pitFallDamage` 并检查完整碰撞盒后于安全点重生、`stompDamage` / 跳跃物理参数与炮台 `windupRemainingMs`；
   - **Crypt Warden & DDoS Bastion & Portal**：塔防重平衡升级经济、`idle` 开局引导与 `Space`/`U`/`S`/`T`/右键取消、Lich 死亡分裂与顶部 Boss 血条、迫击炮抛物线/弩箭/后坐/灵魂粒子、`coverageCount` 按塔型静态缓存热力预览、Chronicle 按波汇总；横版平台 Boss 提至 `1150 HP` 并固定多 Boss 追踪血条、Bot 踩头一击秒杀、顿帧/微震/碎片粒子/落地压扁与弹簧音效、冷却零刷屏、走廊进度条与 `P`/`Esc` 暂停、死区朝向与 Boss 构图镜头；双端支持 `?demo=boss` 深链与防原型污染的 `localStorage` 最佳纪录；Portal 新增直达 Boss 按钮、Skeleton Crew 架构代码/平衡 JSON 对照区与安全 `buildSite()` 分享图装配；

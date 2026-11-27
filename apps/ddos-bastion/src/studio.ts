@@ -1,4 +1,5 @@
 import { validateActionBlueprint, type ActionWorldBlueprint } from "@kiroween/flow-defense-core";
+import { warmUpgradeAssets } from "./sprite-assets";
 
 export interface StudioCallbacks {
   onApply(blueprint: ActionWorldBlueprint): void;
@@ -159,6 +160,8 @@ export function createBlueprintStudio(
 
   return {
     open(current: ActionWorldBlueprint): void {
+      // The Lab edits tier stats, so start loading the Lv.2 / Lv.3 sprites before the player returns to the field.
+      warmUpgradeAssets();
       editor.value = JSON.stringify(current, null, 2);
       refresh();
       if (!dialog.open) dialog.showModal();

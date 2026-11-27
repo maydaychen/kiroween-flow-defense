@@ -37,8 +37,11 @@ describe.each(loaded.map((l) => [l.entry.app.slug, l] as const))("%s layout and 
     expect(mod.backingSize(801, 1.5)).toBe(Math.round(801 * 1.5));
     expect(mod.effectiveDpr(2)).toBe(2);
     expect(mod.effectiveDpr(1.5)).toBe(1.5);
-    expect(mod.effectiveDpr(3)).toBe(2);
-    expect(mod.backingSize(800, 3)).toBe(1600);
+    expect(mod.effectiveDpr(3)).toBe(3);
+    expect(mod.backingSize(800, 3)).toBe(2400);
+    expect(mod.cacheDpr(3)).toBe(2);
+    expect(mod.cacheDpr(1.5)).toBe(1.5);
+    expect(mod.cacheDpr(Number.NaN)).toBe(1);
   });
 
   it("returns a zero cell size for an empty container", () => {
@@ -126,7 +129,9 @@ describe.each(loaded.map((l) => [l.entry.app.slug, l] as const))("%s layout and 
         expect(Math.abs(l.offsetX - (w - g.cols * l.cellSize) / 2)).toBeLessThanOrEqual(1);
         expect(Math.abs(l.offsetY - (h - g.rows * l.cellSize) / 2)).toBeLessThanOrEqual(1);
         const eff = mod.effectiveDpr(dpr);
-        expect(Number.isFinite(eff) && eff > 0 && eff <= 2).toBe(true);
+        expect(Number.isFinite(eff) && eff > 0).toBe(true);
+        if (Number.isFinite(dpr) && dpr > 0) expect(eff).toBe(dpr);
+        expect(mod.cacheDpr(dpr)).toBe(Math.min(eff, 2));
         if (!(Number.isFinite(dpr) && dpr > 0)) expect(eff).toBe(1);
         expect(Number.isInteger(mod.backingSize(css, dpr))).toBe(true);
       }),

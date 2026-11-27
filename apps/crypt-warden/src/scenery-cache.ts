@@ -1,5 +1,6 @@
 import { cellKey, type GridMap, type GridPoint } from "@kiroween/flow-defense-core";
 import { edgeKey, routeStarts, type Routes } from "./scenery-helpers";
+import { cacheDpr } from "./game";
 import { rgba } from "./theme";
 
 type Ctx = CanvasRenderingContext2D;
@@ -16,9 +17,21 @@ export interface RouteTopology {
   readonly signature: string;
 }
 
-const topologies = new WeakMap<Routes, RouteTopology>();
-const mapSignatures = new WeakMap<GridMap, string>();
+let topologies = new WeakMap<Routes, RouteTopology>();
+let mapSignatures = new WeakMap<GridMap, string>();
 const stats = { topologyScans: 0, mapScans: 0 };
+/** Reset hooks of caches created by `createLayerCache`, `createSpriteSlot`, or registered by other scenery modules. */
+const resetters = new Set<() => void>();
+
+/** Registers module-level cache state that `resetSceneryCaches` must clear. */
+export function onSceneryReset(reset: () => void): void {
+  resetters.add(reset);
+}
+
+/** Offscreen cache resolution for a context whose transform is the main-canvas DPR (capped by `cacheDpr`). */
+export function contextCacheDpr(ctx: Ctx): number {
+  return cacheDpr(typeof ctx.getTransform === "function" ? ctx.getTransform().a : 1);
+}
 
 /** Counters for tests: how many times a topology or map signature was actually rebuilt. */
 export function sceneryCacheStats(): Readonly<typeof stats> {
@@ -71,7 +84,9 @@ export interface LayerCache {
 }
 
 export function createLayerCache(): LayerCache {
-  return { key: null, canvas: null, paints: 0 };
+  const layer: LayerCache = { key: null, canvas: null, paints: 0 };
+  onSceneryReset(() => Object.assign(layer, { key: null, canvas: null, paints: 0 }));
+  return layer;
 }
 
 function offscreen(existing: HTMLCanvasElement | null): { canvas: HTMLCanvasElement; off: Ctx } | null {
@@ -125,6 +140,10 @@ function renderSprite(minSize: number, dpr: number, paint: (c: Ctx, half: number
 export function createSpriteSlot(): { get(key: string, minSize: number, dpr: number, paint: (c: Ctx, half: number) => void): CachedSprite | null; readonly paints: number } {
   let cur: { key: string; sprite: CachedSprite | null } | null = null;
   let paints = 0;
+  onSceneryReset(() => {
+    cur = null;
+    paints = 0;
+  });
   return {
     get(key, minSize, dpr, paint) {
       if (cur?.key !== key) {
@@ -139,27 +158,58 @@ export function createSpriteSlot(): { get(key: string, minSize: number, dpr: num
   };
 }
 
-const GLOW_LIMIT = 48;
-/** A smooth radial falloff upscales invisibly, so lamp sprites stay small no matter how wide the range is. */
-const GLOW_MAX_PX = 256;
-const glowSprites = new Map<string, CachedSprite | null>();
+/** Edge length (device px) of every glow stamp; a smooth radial falloff upscales invisibly to any lamp range. */
+export const GLOW_STAMP_PX = 256;
+const glowStamps = new Map<string, HTMLCanvasElement | null>();
+
+function renderGlowStamp(color: string, alpha: number): HTMLCanvasElement | null {
+  const slot = offscreen(null);
+  if (!slot) return null;
+  const { canvas, off } = slot;
+  canvas.width = GLOW_STAMP_PX;
+  canvas.height = GLOW_STAMP_PX;
+  off.setTransform(1, 0, 0, 1, 0, 0);
+  off.clearRect(0, 0, GLOW_STAMP_PX, GLOW_STAMP_PX);
+  const half = GLOW_STAMP_PX / 2;
+  const g = off.createRadialGradient(half, half, 0, half, half, half);
+  g.addColorStop(0, rgba(color, alpha));
+  g.addColorStop(1, rgba(color, 0));
+  off.fillStyle = g;
+  off.fillRect(0, 0, GLOW_STAMP_PX, GLOW_STAMP_PX);
+  return canvas;
+}
 
 /**
- * One radial light (`alpha` at the center fading to 0 at `radius`) pre-rasterized per (color, alpha, radius, dpr).
- * Callers blit it lamp by lamp, so per-lamp `screen` compositing keeps its exact blend semantics.
+ * Normalized radial light (`alpha` at the center fading to 0 at the stamp edge), one fixed-size stamp per (color, alpha).
+ * Radius and DPR are not part of the key: callers scale the stamp at draw time, so any number of lamp ranges share it.
  */
-export function glowSprite(color: string, alpha: number, radius: number, dpr: number): CachedSprite | null {
-  const key = `${color}:${alpha}:${radius}@${dpr}`;
-  if (glowSprites.has(key)) return glowSprites.get(key) ?? null;
-  if (glowSprites.size >= GLOW_LIMIT) glowSprites.clear();
-  const res = Math.min(dpr, GLOW_MAX_PX / Math.max(1, radius * 2));
-  const sprite = renderSprite(radius * 2, res, (c, half) => {
-    const g = c.createRadialGradient(half, half, 0, half, half, radius);
-    g.addColorStop(0, rgba(color, alpha));
-    g.addColorStop(1, rgba(color, 0));
-    c.fillStyle = g;
-    c.fillRect(0, 0, half * 2, half * 2);
-  });
-  glowSprites.set(key, sprite);
-  return sprite;
+export function glowStamp(color: string, alpha: number): HTMLCanvasElement | null {
+  const key = `${color}:${alpha}`;
+  if (!glowStamps.has(key)) glowStamps.set(key, renderGlowStamp(color, alpha));
+  return glowStamps.get(key) ?? null;
+}
+
+/** One radial light of radius `r` centered on (x, y): a scaled stamp blit, or a live gradient without an offscreen canvas. */
+export function drawGlow(ctx: Ctx, color: string, alpha: number, x: number, y: number, r: number): void {
+  if (!(r > 0)) return;
+  const stamp = glowStamp(color, alpha);
+  if (stamp) {
+    ctx.drawImage(stamp, x - r, y - r, r * 2, r * 2);
+    return;
+  }
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgba(color, alpha));
+  g.addColorStop(1, rgba(color, 0));
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+/** Drops every module-level scenery cache (layers, sprite slots, glow stamps, topology/map signatures) and counters. */
+export function resetSceneryCaches(): void {
+  topologies = new WeakMap();
+  mapSignatures = new WeakMap();
+  stats.topologyScans = 0;
+  stats.mapScans = 0;
+  glowStamps.clear();
+  for (const reset of resetters) reset();
 }

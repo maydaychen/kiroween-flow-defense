@@ -9,6 +9,7 @@ import { createHud, showBlueprintErrors, type Hud } from "./hud";
 import { isEditableTarget, isInteractiveTarget, isOneShotAction, resolveShortcut } from "./input";
 import { recordVictory } from "./records";
 import { createRenderer, type Renderer } from "./renderer";
+import { scheduleIdleUpgradeWarmup, warmUpgradeAssets } from "./sprite-assets";
 import { BOSS_DEMO_PLACEMENTS, buildBossDemoBlueprint, createBlueprintStudio, isBossDemoLaunch } from "./studio";
 
 interface Session {
@@ -96,6 +97,8 @@ function boot(): void {
     // Studio buttons are click handlers, so unlocking here lets the demo play sound immediately.
     if (opts?.unlockAudio && !wasMuted) audio.unlock();
     if (opts?.bossDemo) {
+      // The demo deploys upgraded towers right away, so their evolved sprites cannot wait for idle time.
+      warmUpgradeAssets();
       deployBossDemo(game);
       game.startWave();
     }
@@ -207,6 +210,8 @@ function boot(): void {
       session.renderer.observe(events, session.game.view, ts);
       session.renderer.render(session.game.view, ts);
       session.hud.update(session.game.view, session.game.inspect());
+      // First frame is on screen: load the Lv.2 / Lv.3 sprites in idle batches (schedules only once).
+      scheduleIdleUpgradeWarmup();
       const sim = session.game.view.sim;
       if (sim.phase === "victory" && !session.recorded) {
         session.recorded = true;

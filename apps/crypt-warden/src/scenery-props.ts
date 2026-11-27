@@ -1,7 +1,7 @@
 import { cellKey } from "@kiroween/flow-defense-core";
 import { cellCenter, type GameView, type Layout } from "./game";
 import { dot, planOffPathProps, type PropPlacement, type SceneryPropKind } from "./scenery-helpers";
-import { createSpriteSlot, mapSignature, routeTopology } from "./scenery-cache";
+import { contextCacheDpr, createSpriteSlot, mapSignature, onSceneryReset, routeTopology } from "./scenery-cache";
 import { getSceneryProp } from "./sprite-assets";
 import { COLORS, FIELD, rgba } from "./theme";
 
@@ -17,6 +17,11 @@ const KIND_ALPHA: Readonly<Partial<Record<SceneryPropKind, number>>> = { pumpkin
 let propAlpha = IDLE_ALPHA;
 let plan: { key: string; props: PropPlacement[] } | null = null;
 let layer: { key: string; canvas: HTMLCanvasElement } | null = null;
+onSceneryReset(() => {
+  propAlpha = IDLE_ALPHA;
+  plan = null;
+  layer = null;
+});
 const KINDS: readonly SceneryPropKind[] = ["tree", "pumpkin", "ruin", "boulders"];
 
 /** Ease the shared prop opacity toward its idle or build-mode target. */
@@ -80,7 +85,7 @@ export function drawOffPathScenery(ctx: Ctx, l: Layout, view: GameView, w: numbe
     ctx.restore();
     return;
   }
-  const dpr = ctx.getTransform().a || 1;
+  const dpr = contextCacheDpr(ctx);
   const loaded = KINDS.reduce((mask, kind, i) => mask | (getSceneryProp(kind) ? 1 << i : 0), 0);
   const key = `${planKey}:${loaded}:${w}x${h}@${dpr}:${l.cellSize}:${l.offsetX}:${l.offsetY}`;
   if (layer?.key !== key) {
@@ -142,11 +147,11 @@ export function foundationPaints(): number {
   return foundationSlot.paints;
 }
 
-/** Plinth under every placed tower, blitted from one sprite cached per (cellSize, dpr). */
+/** Plinth under every placed tower, blitted from one sprite cached per (cellSize, cache dpr <= 2). */
 export function drawNodeFoundations(ctx: Ctx, l: Layout, view: GameView): void {
   const cs = l.cellSize;
   if (view.sim.nodes.length === 0 || !(cs > 0)) return;
-  const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a || 1 : 1;
+  const dpr = contextCacheDpr(ctx);
   // The plinth spans about +/-0.45 cells around the center; pad for the stroke.
   const sprite = foundationSlot.get(`${cs}@${dpr}`, cs + 6, dpr, (c, half) => paintFoundation(c, half, half, cs));
   ctx.save();

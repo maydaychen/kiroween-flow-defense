@@ -1,30 +1,30 @@
 import bgNocUrl from "./assets/sprites/bg-noc-scene.jpg";
 import brandNocSpiritUrl from "./assets/sprites/brand-noc-spirit.png";
-import nodeEdgeCdnUrl from "./assets/sprites/node-edge-cdn.png";
-import nodeEdgeCdnLv2Url from "./assets/sprites/node-edge-cdn-lv2.png";
-import nodeEdgeCdnLv3Url from "./assets/sprites/node-edge-cdn-lv3.png";
-import nodeElasticPoolUrl from "./assets/sprites/node-elastic-pool.png";
-import nodeElasticPoolLv2Url from "./assets/sprites/node-elastic-pool-lv2.png";
-import nodeElasticPoolLv3Url from "./assets/sprites/node-elastic-pool-lv3.png";
-import nodeRateLimiterUrl from "./assets/sprites/node-rate-limiter.png";
-import nodeRateLimiterLv2Url from "./assets/sprites/node-rate-limiter-lv2.png";
-import nodeRateLimiterLv3Url from "./assets/sprites/node-rate-limiter-lv3.png";
-import nodeWafEngineUrl from "./assets/sprites/node-waf-engine.png";
-import nodeWafEngineLv2Url from "./assets/sprites/node-waf-engine-lv2.png";
-import nodeWafEngineLv3Url from "./assets/sprites/node-waf-engine-lv3.png";
-import propIngressPortUrl from "./assets/sprites/prop-ingress-port.png";
-import propJunctionHubUrl from "./assets/sprites/prop-junction-hub.png";
-import propOriginCoreUrl from "./assets/sprites/prop-origin-core.png";
-import propReservedSwitchUrl from "./assets/sprites/prop-reserved-switch.png";
-import sceneryCableUrl from "./assets/sprites/scenery-cable-bay.png";
-import sceneryCoolingUrl from "./assets/sprites/scenery-cooling-pod.png";
-import sceneryConsoleUrl from "./assets/sprites/scenery-ops-console.png";
-import sceneryRackUrl from "./assets/sprites/scenery-server-rack.png";
-import tileRackFloorUrl from "./assets/sprites/tile-rack-floor.png";
-import threatBotScraperUrl from "./assets/sprites/threat-bot-scraper.png";
-import threatCacheStampedeUrl from "./assets/sprites/threat-cache-stampede.png";
-import threatSqliPayloadUrl from "./assets/sprites/threat-sqli-payload.png";
-import threatSynTsunamiUrl from "./assets/sprites/threat-syn-tsunami.png";
+import nodeEdgeCdnUrl from "./assets/sprites/node-edge-cdn.webp";
+import nodeEdgeCdnLv2Url from "./assets/sprites/node-edge-cdn-lv2.webp";
+import nodeEdgeCdnLv3Url from "./assets/sprites/node-edge-cdn-lv3.webp";
+import nodeElasticPoolUrl from "./assets/sprites/node-elastic-pool.webp";
+import nodeElasticPoolLv2Url from "./assets/sprites/node-elastic-pool-lv2.webp";
+import nodeElasticPoolLv3Url from "./assets/sprites/node-elastic-pool-lv3.webp";
+import nodeRateLimiterUrl from "./assets/sprites/node-rate-limiter.webp";
+import nodeRateLimiterLv2Url from "./assets/sprites/node-rate-limiter-lv2.webp";
+import nodeRateLimiterLv3Url from "./assets/sprites/node-rate-limiter-lv3.webp";
+import nodeWafEngineUrl from "./assets/sprites/node-waf-engine.webp";
+import nodeWafEngineLv2Url from "./assets/sprites/node-waf-engine-lv2.webp";
+import nodeWafEngineLv3Url from "./assets/sprites/node-waf-engine-lv3.webp";
+import propIngressPortUrl from "./assets/sprites/prop-ingress-port.webp";
+import propJunctionHubUrl from "./assets/sprites/prop-junction-hub.webp";
+import propOriginCoreUrl from "./assets/sprites/prop-origin-core.webp";
+import propReservedSwitchUrl from "./assets/sprites/prop-reserved-switch.webp";
+import sceneryCableUrl from "./assets/sprites/scenery-cable-bay.webp";
+import sceneryCoolingUrl from "./assets/sprites/scenery-cooling-pod.webp";
+import sceneryConsoleUrl from "./assets/sprites/scenery-ops-console.webp";
+import sceneryRackUrl from "./assets/sprites/scenery-server-rack.webp";
+import tileRackFloorUrl from "./assets/sprites/tile-rack-floor.webp";
+import threatBotScraperUrl from "./assets/sprites/threat-bot-scraper.webp";
+import threatCacheStampedeUrl from "./assets/sprites/threat-cache-stampede.webp";
+import threatSqliPayloadUrl from "./assets/sprites/threat-sqli-payload.webp";
+import threatSynTsunamiUrl from "./assets/sprites/threat-syn-tsunami.webp";
 
 export type SceneryPropKind = "rack" | "cooling" | "cable" | "console";
 
@@ -75,10 +75,44 @@ function readyImage(url: string | undefined): HTMLImageElement | null {
   return img && img.complete && img.naturalWidth > 0 ? img : null;
 }
 
-// Preload all 27 NOC sprites on boot in browser contexts so gameplay renders without pop-in.
+/** The 8 Lv.2 / Lv.3 skill sprites. They are not needed for the first frame, so they load later. */
+const UPGRADE_URLS: readonly string[] = Object.values(NODE_TIER_URLS).flatMap((tiers) => [tiers[1], tiers[2]]);
+let upgradeWarmupScheduled = false;
+
+/** Starts loading every Lv.2 / Lv.3 sprite now (boss demo, Blueprint Lab). Idempotent. */
+export function warmUpgradeAssets(): void {
+  for (const url of UPGRADE_URLS) warm(url);
+}
+
+/**
+ * After the first frame, loads the Lv.2 / Lv.3 sprites in idle batches (one skill's tiers per batch) via
+ * `requestIdleCallback(..., { timeout: 1500 })`, or `setTimeout` where it is missing. Only schedules once.
+ */
+export function scheduleIdleUpgradeWarmup(batchSize = 2): void {
+  if (upgradeWarmupScheduled || typeof window === "undefined") return;
+  upgradeWarmupScheduled = true;
+  const pending = [...UPGRADE_URLS];
+  const step = Math.max(1, Math.floor(batchSize));
+  const later = (cb: () => void): void => {
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(cb, { timeout: 1500 });
+    else window.setTimeout(cb, 200);
+  };
+  const next = (): void => {
+    for (const url of pending.splice(0, step)) warm(url);
+    if (pending.length > 0) later(next);
+  };
+  later(next);
+}
+
+/** URLs this module has started loading, in request order (diagnostics and tests). */
+export function getRequestedSpriteUrls(): string[] {
+  return [...cache.keys()];
+}
+
+// Preload only the first-frame sprites on boot (Lv.1 skills, threats, props, scenery, brand).
 for (const url of [
   brandNocSpiritUrl,
-  ...Object.values(NODE_TIER_URLS).flat(),
+  ...Object.values(NODE_TIER_URLS).map((tiers) => tiers[0]),
   ...Object.values(THREAT_URLS),
   propReservedSwitchUrl,
   propOriginCoreUrl,
@@ -108,7 +142,10 @@ export function getThreatSpriteUrl(blueprintId: string): string | null {
   return THREAT_URLS[blueprintId] ?? null;
 }
 
-/** Target tier first; falls back tier -> tier-1 -> Lv.1 while a higher tier is still decoding. */
+/**
+ * Target tier first; falls back tier -> tier-1 -> Lv.1 while a higher tier is still decoding.
+ * Asking for Lv.2 / Lv.3 starts that sprite's load on demand if the idle warmup has not reached it yet.
+ */
 export function getNodeSprite(blueprintId: string, level = 1): HTMLImageElement | null {
   if (!Object.hasOwn(NODE_TIER_URLS, blueprintId)) return null;
   const tiers = NODE_TIER_URLS[blueprintId];

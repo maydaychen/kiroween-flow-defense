@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ActionEvent, GridPoint, SimulationCommand, SimulationEvent } from "@kiroween/flow-defense-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,13 +26,46 @@ vi.mock("../../apps/ddos-bastion/src/sprite-assets", async (orig) => ({
 }));
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const DWEBP = ["dwebp", "/opt/homebrew/bin/dwebp", "/usr/local/bin/dwebp"].find((p) => spawnSync(p, ["-version"]).status === 0);
 
 function repoPath(relative: string): string {
   return fileURLToPath(new URL(`../../${relative}`, import.meta.url));
 }
 
 function sprites(dir: string, ids: readonly string[]): string[] {
-  return ids.flatMap((id) => [2, 3].map((lv) => `${dir}/${id}-lv${lv}.png`));
+  return ids.flatMap((id) => [2, 3].map((lv) => `${dir}/${id}-lv${lv}.webp`));
+}
+
+/** Parses a simple-format lossless WebP: RIFF/WEBP container with a single VP8L chunk. */
+function readVp8l(bytes: Buffer): { width: number; height: number; alphaUsed: boolean; version: number } {
+  expect(bytes.subarray(0, 4).toString("ascii")).toBe("RIFF");
+  expect(bytes.readUInt32LE(4)).toBe(bytes.length - 8);
+  expect(bytes.subarray(8, 12).toString("ascii")).toBe("WEBP");
+  expect(bytes.subarray(12, 16).toString("ascii")).toBe("VP8L");
+  expect(bytes[20]).toBe(0x2f);
+  const bits = bytes.readUInt32LE(21);
+  return {
+    width: (bits & 0x3fff) + 1,
+    height: ((bits >>> 14) & 0x3fff) + 1,
+    alphaUsed: ((bits >>> 28) & 1) === 1,
+    version: bits >>> 29
+  };
+}
+
+/** Fully decodes a WebP with dwebp into RGBA PAM pixels. */
+function decodeWithDwebp(file: string): { width: number; height: number; tupltype: string; px: Buffer } {
+  const dir = mkdtempSync(join(tmpdir(), "kiroween-webp-"));
+  try {
+    const out = join(dir, "decoded.pam");
+    execFileSync(DWEBP!, ["-quiet", "-pam", file, "-o", out]);
+    const raw = readFileSync(out);
+    const end = raw.indexOf("ENDHDR\n") + 7;
+    const head = raw.subarray(0, end).toString("ascii");
+    const num = (k: string): number => Number(head.match(new RegExp(`${k} (\\d+)`))?.[1]);
+    return { width: num("WIDTH"), height: num("HEIGHT"), tupltype: head.match(/TUPLTYPE (\S+)/)?.[1] ?? "", px: raw.subarray(end) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 interface Recording {
@@ -231,13 +267,37 @@ describe("evolved Lv.2 / Lv.3 sprite files", () => {
     expect(files).toHaveLength(16);
   });
 
-  it.each(files)("%s is a 256x256 PNG", (file) => {
+  it.each(files)("%s is a 256x256 lossless VP8L WebP with an alpha channel", (file) => {
     const bytes = readFileSync(repoPath(file));
-    expect([...bytes.subarray(0, 8)]).toEqual(PNG_MAGIC);
-    expect(bytes.subarray(12, 16).toString("ascii")).toBe("IHDR");
-    expect(bytes.readUInt32BE(16)).toBe(256);
-    expect(bytes.readUInt32BE(20)).toBe(256);
+    const head = readVp8l(bytes);
+    expect(head).toEqual({ width: 256, height: 256, alphaUsed: true, version: 0 });
+    expect(existsSync(repoPath(file.replace(/\.webp$/, ".png")))).toBe(false);
   });
+
+  it.skipIf(!DWEBP).each(files)("%s decodes intact with real transparency (dwebp)", (file) => {
+    const img = decodeWithDwebp(repoPath(file));
+    expect([img.width, img.height, img.tupltype]).toEqual([256, 256, "RGB_ALPHA"]);
+    expect(img.px.length).toBe(256 * 256 * 4);
+    let clear = 0;
+    let opaque = 0;
+    for (let i = 3; i < img.px.length; i += 4) {
+      if (img.px[i] === 0) clear += 1;
+      else if (img.px[i] === 255) opaque += 1;
+    }
+    expect(clear).toBeGreaterThan(0);
+    expect(opaque).toBeGreaterThan(0);
+  });
+
+  it.each(["apps/crypt-warden/src/assets/sprites/brand-spirit.png", "apps/ddos-bastion/src/assets/sprites/brand-noc-spirit.png"])(
+    "%s stays a 256x256 PNG for favicons and the portal",
+    (file) => {
+      const bytes = readFileSync(repoPath(file));
+      expect([...bytes.subarray(0, 8)]).toEqual(PNG_MAGIC);
+      expect(bytes.subarray(12, 16).toString("ascii")).toBe("IHDR");
+      expect(bytes.readUInt32BE(16)).toBe(256);
+      expect(bytes.readUInt32BE(20)).toBe(256);
+    }
+  );
 });
 
 describe.each(WORLDS)("tiered sprite urls: $slug", ({ unitIds, assets }) => {

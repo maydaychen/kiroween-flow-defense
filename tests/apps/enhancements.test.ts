@@ -441,6 +441,12 @@ describe("Showcase Portal: Boss Demo deep links, Skeleton Crew reuse panel, and 
       expect(readFileSync(join(local.outDir, "og-portal.png")).equals(readFileSync(shot))).toBe(true);
       expect(metaOf(local.outDir, 'property="og:image"')).toBe("./og-portal.png");
       expect(metaOf(local.outDir, 'name="twitter:image"')).toBe("./og-portal.png");
+      for (const name of ["crypt-warden.webp", "ddos-bastion.webp"]) {
+        const src = readFileSync(fileURLToPath(new URL(`../../docs/screenshots/${name}`, import.meta.url)));
+        expect(src.subarray(8, 16).toString("ascii")).toBe("WEBPVP8L");
+        expect(readFileSync(join(local.outDir, "assets", name)).equals(src)).toBe(true);
+        expect(html).toContain(`src="./assets/${name}"`);
+      }
 
       const published = site.buildSite({ outDir: join(tmp, "pub"), siteOrigin: "https://example.com/kiroween", includeApps: false });
       expect(published.shareImageUrl).toBe("https://example.com/kiroween/og-portal.png");

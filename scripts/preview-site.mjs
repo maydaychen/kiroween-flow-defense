@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, realpathSync, statSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,9 +69,25 @@ const server = http.createServer((req, res) => {
   createReadStream(file).pipe(res);
 });
 
+/** Canonical absolute path: symlinks resolved when the file exists, else a plain `path.resolve`. */
+function canonical(file) {
+  try {
+    return realpathSync(file);
+  } catch {
+    return path.resolve(file);
+  }
+}
+
+/** True when `entry` (usually `process.argv[1]`) is this module, even when launched through a symlink such as `/tmp`. */
+export function isDirectRun(entry, moduleUrl = import.meta.url) {
+  return Boolean(entry) && canonical(entry) === canonical(fileURLToPath(moduleUrl));
+}
+
 // Only listen when run directly, so tests can import the MIME table without opening a port.
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(process.argv[1])) {
   server.listen(port, "127.0.0.1", () => {
-    console.log(`Showcase portal ready at http://localhost:${port}/`);
+    const address = server.address();
+    const bound = address && typeof address === "object" ? address.port : port;
+    console.log(`Showcase portal ready at http://localhost:${bound}/`);
   });
 }

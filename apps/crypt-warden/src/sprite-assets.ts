@@ -1,30 +1,30 @@
 import bgCemeteryUrl from "./assets/sprites/bg-cemetery-scene.jpg";
 import brandSpiritUrl from "./assets/sprites/brand-spirit.png";
-import propCryptWardUrl from "./assets/sprites/prop-crypt-ward.png";
-import propGravestoneUrl from "./assets/sprites/prop-gravestone.png";
-import propSpawnGateUrl from "./assets/sprites/prop-spawn-gate.png";
-import sceneryBouldersUrl from "./assets/sprites/scenery-moss-boulders.png";
-import sceneryPumpkinUrl from "./assets/sprites/scenery-pumpkin-patch.png";
-import sceneryRuinUrl from "./assets/sprites/scenery-ruin-pillar.png";
-import sceneryTreeUrl from "./assets/sprites/scenery-gnarled-tree.png";
-import threatBoneJuggernautUrl from "./assets/sprites/threat-bone-juggernaut.png";
-import threatCryptCrawlerUrl from "./assets/sprites/threat-crypt-crawler.png";
-import threatMistWraithUrl from "./assets/sprites/threat-mist-wraith.png";
-import threatNecromancerLichUrl from "./assets/sprites/threat-necromancer-lich.png";
-import towerAlchemicalMortarUrl from "./assets/sprites/tower-alchemical-mortar.png";
-import towerAlchemicalMortarLv2Url from "./assets/sprites/tower-alchemical-mortar-lv2.png";
-import towerAlchemicalMortarLv3Url from "./assets/sprites/tower-alchemical-mortar-lv3.png";
-import towerFrostObeliskUrl from "./assets/sprites/tower-frost-obelisk.png";
-import towerFrostObeliskLv2Url from "./assets/sprites/tower-frost-obelisk-lv2.png";
-import towerFrostObeliskLv3Url from "./assets/sprites/tower-frost-obelisk-lv3.png";
-import towerLanternUrl from "./assets/sprites/tower-lantern.png";
-import towerLanternLv2Url from "./assets/sprites/tower-lantern-lv2.png";
-import towerLanternLv3Url from "./assets/sprites/tower-lantern-lv3.png";
-import tileGroundUrl from "./assets/sprites/tile-ground.png";
-import tilePathUrl from "./assets/sprites/tile-path.png";
-import towerSilverBallistaUrl from "./assets/sprites/tower-silver-ballista.png";
-import towerSilverBallistaLv2Url from "./assets/sprites/tower-silver-ballista-lv2.png";
-import towerSilverBallistaLv3Url from "./assets/sprites/tower-silver-ballista-lv3.png";
+import propCryptWardUrl from "./assets/sprites/prop-crypt-ward.webp";
+import propGravestoneUrl from "./assets/sprites/prop-gravestone.webp";
+import propSpawnGateUrl from "./assets/sprites/prop-spawn-gate.webp";
+import sceneryBouldersUrl from "./assets/sprites/scenery-moss-boulders.webp";
+import sceneryPumpkinUrl from "./assets/sprites/scenery-pumpkin-patch.webp";
+import sceneryRuinUrl from "./assets/sprites/scenery-ruin-pillar.webp";
+import sceneryTreeUrl from "./assets/sprites/scenery-gnarled-tree.webp";
+import threatBoneJuggernautUrl from "./assets/sprites/threat-bone-juggernaut.webp";
+import threatCryptCrawlerUrl from "./assets/sprites/threat-crypt-crawler.webp";
+import threatMistWraithUrl from "./assets/sprites/threat-mist-wraith.webp";
+import threatNecromancerLichUrl from "./assets/sprites/threat-necromancer-lich.webp";
+import towerAlchemicalMortarUrl from "./assets/sprites/tower-alchemical-mortar.webp";
+import towerAlchemicalMortarLv2Url from "./assets/sprites/tower-alchemical-mortar-lv2.webp";
+import towerAlchemicalMortarLv3Url from "./assets/sprites/tower-alchemical-mortar-lv3.webp";
+import towerFrostObeliskUrl from "./assets/sprites/tower-frost-obelisk.webp";
+import towerFrostObeliskLv2Url from "./assets/sprites/tower-frost-obelisk-lv2.webp";
+import towerFrostObeliskLv3Url from "./assets/sprites/tower-frost-obelisk-lv3.webp";
+import towerLanternUrl from "./assets/sprites/tower-lantern.webp";
+import towerLanternLv2Url from "./assets/sprites/tower-lantern-lv2.webp";
+import towerLanternLv3Url from "./assets/sprites/tower-lantern-lv3.webp";
+import tileGroundUrl from "./assets/sprites/tile-ground.webp";
+import tilePathUrl from "./assets/sprites/tile-path.webp";
+import towerSilverBallistaUrl from "./assets/sprites/tower-silver-ballista.webp";
+import towerSilverBallistaLv2Url from "./assets/sprites/tower-silver-ballista-lv2.webp";
+import towerSilverBallistaLv3Url from "./assets/sprites/tower-silver-ballista-lv3.webp";
 
 import type { SceneryPropKind } from "./scenery-helpers";
 
@@ -77,10 +77,44 @@ function readyImage(url: string | undefined): HTMLImageElement | null {
   return img && img.complete && img.naturalWidth > 0 ? img : null;
 }
 
-// Preload all sprites on boot in browser contexts so later waves appear without decode pop-in.
+/** The 8 Lv.2 / Lv.3 evolution sprites. They are not needed for the first frame, so they load later. */
+const UPGRADE_URLS: readonly string[] = Object.values(NODE_TIER_URLS).flatMap((tiers) => [tiers[1], tiers[2]]);
+let upgradeWarmupScheduled = false;
+
+/** Starts loading every Lv.2 / Lv.3 sprite now (boss demo, Blueprint Lab). Idempotent. */
+export function warmUpgradeAssets(): void {
+  for (const url of UPGRADE_URLS) warm(url);
+}
+
+/**
+ * After the first frame, loads the Lv.2 / Lv.3 sprites in idle batches (one tower's tiers per batch) via
+ * `requestIdleCallback(..., { timeout: 1500 })`, or `setTimeout` where it is missing. Only schedules once.
+ */
+export function scheduleIdleUpgradeWarmup(batchSize = 2): void {
+  if (upgradeWarmupScheduled || typeof window === "undefined") return;
+  upgradeWarmupScheduled = true;
+  const pending = [...UPGRADE_URLS];
+  const step = Math.max(1, Math.floor(batchSize));
+  const later = (cb: () => void): void => {
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(cb, { timeout: 1500 });
+    else window.setTimeout(cb, 200);
+  };
+  const next = (): void => {
+    for (const url of pending.splice(0, step)) warm(url);
+    if (pending.length > 0) later(next);
+  };
+  later(next);
+}
+
+/** URLs this module has started loading, in request order (diagnostics and tests). */
+export function getRequestedSpriteUrls(): string[] {
+  return [...cache.keys()];
+}
+
+// Preload only the first-frame sprites on boot (Lv.1 towers, threats, props, scenery, brand).
 for (const url of [
   brandSpiritUrl,
-  ...Object.values(NODE_TIER_URLS).flat(),
+  ...Object.values(NODE_TIER_URLS).map((tiers) => tiers[0]),
   ...Object.values(THREAT_URLS),
   propGravestoneUrl,
   propCryptWardUrl,
@@ -106,7 +140,10 @@ export function getThreatSpriteUrl(blueprintId: string): string | null {
   return THREAT_URLS[blueprintId] ?? null;
 }
 
-/** Target tier first; falls back tier -> tier-1 -> Lv.1 while a higher tier is still decoding. */
+/**
+ * Target tier first; falls back tier -> tier-1 -> Lv.1 while a higher tier is still decoding.
+ * Asking for Lv.2 / Lv.3 starts that sprite's load on demand if the idle warmup has not reached it yet.
+ */
 export function getNodeSprite(blueprintId: string, level = 1): HTMLImageElement | null {
   if (!Object.hasOwn(NODE_TIER_URLS, blueprintId)) return null;
   const tiers = NODE_TIER_URLS[blueprintId];

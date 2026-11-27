@@ -8,6 +8,7 @@ import { canCastSkills, handleSkillKey, isBossDemoLaunch, isPauseKey, togglePaus
 import { createGame } from "./game";
 import { createHud, showBlueprintErrors, type Hud } from "./hud";
 import { createRenderer, type Renderer } from "./renderer";
+import { scheduleIdleUpgradeWarmup, warmUpgradeAssets } from "./sprite-assets";
 import { createBlueprintStudio } from "./studio";
 
 interface Session {
@@ -97,6 +98,8 @@ function boot(): void {
 
     const enterBossDemo = (o?: { unlockAudio?: boolean }): void => {
       inBossDemo = true;
+      // JUMP_TO_BOSS raises skill levels, so the evolved skill sprites are needed immediately.
+      warmUpgradeAssets();
       resetKeys();
       if (!audio.muted && o?.unlockAudio !== false) audio.unlock();
       s.renderer.reset();
@@ -147,7 +150,10 @@ function boot(): void {
     session = s;
 
     if (opts?.unlockAudio && !wasMuted) audio.unlock();
-    if (inBossDemo) game.jumpToBoss();
+    if (inBossDemo) {
+      warmUpgradeAssets();
+      game.jumpToBoss();
+    }
   }
 
   mountWorld(defaultBlueprint);
@@ -229,6 +235,8 @@ function boot(): void {
       session.renderer.observe(events, session.game.view, ts);
       session.renderer.render(session.game.view, ts);
       session.hud.update(session.game.view, session.game.skillSummaries());
+      // First frame is on screen: load the Lv.2 / Lv.3 sprites in idle batches (schedules only once).
+      scheduleIdleUpgradeWarmup();
     }
     requestAnimationFrame(frame);
   };

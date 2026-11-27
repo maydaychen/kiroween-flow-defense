@@ -106,7 +106,8 @@ export function buildSite({
     path.join(outDir, "assets", "brand-noc-spirit.png")
   );
 
-  for (const name of ["crypt-warden.png", "ddos-bastion.png"]) {
+  // Game screenshots ship as lossless WebP; the share card and brand icons above/below stay PNG.
+  for (const name of ["crypt-warden.webp", "ddos-bastion.webp"]) {
     const srcShot = path.join(rootDir, "docs", "screenshots", name);
     if (existsSync(srcShot)) cpSync(srcShot, path.join(outDir, "assets", name));
   }

@@ -4,7 +4,7 @@ import { getBackdropImage, getGroundTile, getPathTile, getSpawnGateSprite } from
 import { drawRune } from "./sprites";
 import { COLORS, FIELD, rgba } from "./theme";
 import { curb, dot, drawTile, edgeKey, glow, unit, type Routes } from "./scenery-helpers";
-import { createLayerCache, drawCachedLayer, routeTopology, type RouteTopology } from "./scenery-cache";
+import { contextCacheDpr, createLayerCache, drawCachedLayer, routeTopology, type RouteTopology } from "./scenery-cache";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -103,7 +103,7 @@ function paintGround(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, ti
 export function drawCemeteryGround(ctx: Ctx, l: Layout, map: GridMap, w: number, h: number, t: number): void {
   const tile = getGroundTile();
   const backdrop = getBackdropImage();
-  const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a : 1;
+  const dpr = contextCacheDpr(ctx);
   // Pure backdrop: graves are drawn elsewhere, so blocked cells are not part of this key.
   const key = `${w}x${h}@${dpr}:${map.width}x${map.height}:${tile ? 1 : 0}:${backdrop ? 1 : 0}:${l.cellSize}:${l.offsetX}:${l.offsetY}`;
   drawCachedLayer(ctx, groundLayer, key, w, h, dpr, (c) => paintGround(c, l, map, w, h, tile, backdrop));
@@ -180,7 +180,7 @@ export function drawConsecratedPaths(ctx: Ctx, l: Layout, view: GameView, t: num
   const routes = view.sim.expandedRoutes;
   const topo = routeTopology(routes);
   const tile = getPathTile();
-  const dpr = typeof ctx.getTransform === "function" ? ctx.getTransform().a : 1;
+  const dpr = contextCacheDpr(ctx);
   // The tile flag flips once the path texture decodes, which must repaint the cached layer.
   const key = `${w}x${h}@${dpr}:${cs}:${l.offsetX}:${l.offsetY}:${tile ? 1 : 0}:${topo.signature}`;
   drawCachedLayer(ctx, pathLayer, key, w, h, dpr, (c) => paintPaths(c, l, topo, tile));

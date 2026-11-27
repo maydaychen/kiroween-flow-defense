@@ -1,4 +1,5 @@
 import { validateBlueprint, type WorldBlueprint } from "@kiroween/flow-defense-core";
+import { warmUpgradeAssets } from "./sprite-assets";
 
 export interface BossPlacement {
   blueprintId: string;
@@ -216,6 +217,8 @@ export function createBlueprintStudio(
 
   return {
     open(current: WorldBlueprint): void {
+      // The Lab edits tier stats, so start loading the Lv.2 / Lv.3 sprites before the player returns to the field.
+      warmUpgradeAssets();
       editor.value = JSON.stringify(current, null, 2);
       refresh();
       if (!dialog.open) dialog.showModal();

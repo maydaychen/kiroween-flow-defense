@@ -11,9 +11,20 @@ export interface CameraState {
   scale: number;
 }
 
-/** Device pixel ratio capped at 2 (fractional ratios kept); anything not finite and > 0 becomes 1. */
+/** Native device pixel ratio for the main canvas (fractional ratios kept); anything not finite and > 0 becomes 1. */
 export function effectiveDpr(v: number): number {
-  return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(v, 2) : 1;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 1;
+}
+
+/** Highest resolution an offscreen cache is rasterized at; the main canvas keeps the native ratio. */
+export const CACHE_DPR_MAX = 2;
+
+/**
+ * Offscreen cache resolution: `effectiveDpr(v)` capped at `CACHE_DPR_MAX`. The current Bastion offscreen surfaces
+ * (1x3 scanline tile, fixed-edge flash sprites) are DPR-independent; any future DPR-scaled cache must use this.
+ */
+export function cacheDpr(v: number): number {
+  return Math.min(effectiveDpr(v), CACHE_DPR_MAX);
 }
 
 export function backingSize(cssPx: number, dpr: number): number {
